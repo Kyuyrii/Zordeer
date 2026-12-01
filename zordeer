@@ -29,7 +29,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "11.1" + __package_type__
+__version__ = "11.2" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -3370,7 +3370,11 @@ class ShortcutManager(QDialog):
             for f in folder_path.glob("*.desktop"):
                 if self.is_zordeer_desktop(f):
                     stem = f.stem
-                    if stem.startswith(f"{APP_ID}-"):
+                    if stem.startswith("zordeer_zordeer."):
+                        safe_name = stem.replace("zordeer_zordeer.", "", 1)
+                    elif stem.startswith(f"{APP_ID}."):
+                        safe_name = stem.replace(f"{APP_ID}.", "", 1)
+                    elif stem.startswith(f"{APP_ID}-"):
                         safe_name = stem.replace(f"{APP_ID}-", "", 1)
                     elif stem.startswith("invocation-"):
                         safe_name = stem.replace("invocation-", "", 1)
@@ -3438,7 +3442,9 @@ class ShortcutManager(QDialog):
         if not file_path.exists() or file_path.suffix != ".desktop":
             return False
 
-        if not (file_path.stem.startswith(f"{APP_ID}-") or
+        if not (file_path.stem.startswith("zordeer_zordeer.") or
+                file_path.stem.startswith(f"{APP_ID}.") or
+                file_path.stem.startswith(f"{APP_ID}-") or
                 file_path.stem.startswith("invocation-")):
             return False
 
@@ -3542,7 +3548,13 @@ class ShortcutManager(QDialog):
         if not folder.exists():
             return
 
-        for pattern in (f"{APP_ID}-*.desktop", "invocation-*.desktop"):
+        patterns = (
+            "zordeer_zordeer.*.desktop",
+            f"{APP_ID}.*.desktop",
+            f"{APP_ID}-*.desktop",
+            "invocation-*.desktop"
+        )
+        for pattern in patterns:
             for f in folder.glob(pattern):
                 try:
                     if self.is_zordeer_desktop(f):
@@ -3613,30 +3625,34 @@ class ShortcutManager(QDialog):
         invocation_data = self.invocations.get(name, {})
         safe_name = invocation_data.get("safe_invocation_name", "")
         exec_path = invocation_data.get("exec_path", "")
-
-        desktop_file = folder / f"{APP_ID}-{safe_name}.desktop"
+        gui_path = invocation_data.get("gui_path", "")
 
         if os.environ.get("SNAP"):
+            desktop_filename = f"zordeer_zordeer.{safe_name}.desktop"
             current_zordeer = "snap run zordeer"
-        elif os.environ.get("container") == "flatpak":
-            current_zordeer = f"flatpak run {APP_ID}"
-        elif os.environ.get("APPIMAGE"):
-            current_zordeer = f'"{os.environ["APPIMAGE"]}"'
         else:
-            current_zordeer = f'"{os.path.abspath(sys.argv[0])}"'
+            desktop_filename = f"{APP_ID}.{safe_name}.desktop"
+            if os.environ.get("container") == "flatpak":
+                current_zordeer = f"flatpak run {APP_ID}"
+            elif os.environ.get("APPIMAGE"):
+                current_zordeer = f'"{os.environ["APPIMAGE"]}"'
+            else:
+                current_zordeer = f'"{os.path.abspath(sys.argv[0])}"'
 
+        desktop_file = folder / desktop_filename
         current_zordeer += f' --start-invocation "{name}"'
 
-        gui_path = self.invocations.get(name, {}).get("gui_path", "")
         if not gui_path or not Path(gui_path).exists():
             gui_path = "applications-games"
+
+        wm_class = os.path.basename(exec_path).lower() if exec_path else ""
 
         content_lines = [
             "[Desktop Entry]",
             f"Name={name}",
             f"Exec={current_zordeer}",
             f"Icon={gui_path}",
-            f"StartupWMClass={os.path.basename(exec_path)}",
+            f"StartupWMClass={wm_class}",
             "Categories=Game;",
             "Keywords=gaming;invocation;",
             "Type=Application",

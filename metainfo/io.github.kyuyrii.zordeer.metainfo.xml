@@ -30,10 +30,10 @@
     </p>
   </description>
   <releases>
-    <release version="11.1" date="2026-11-27">
+    <release version="11.2" date="2026-12-01">
       <description>
         <ul>
-          <li>Correcting the use of wineserver</li>
+          <li>The naming convention for .desktop files has been changed so that the name and icon are linked to the window.</li>
         </ul>
       </description>
     </release>
