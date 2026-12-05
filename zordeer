@@ -8,7 +8,6 @@ import tomllib
 import json
 import subprocess
 import shutil
-import requests
 import tarfile
 import io
 import re
@@ -18,6 +17,20 @@ import tempfile
 from pathlib import Path
 from functools import partial
 from pwd import getpwuid
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# Jeepney Imports
+try:
+    from jeepney import DBusAddress, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+    jeepney_imported = True
+    print("[Zordeer]: jeepney loaded")
+except ImportError as e:
+    jeepney_imported = False
+    print(f"[Zordeer]: jeepney failed to load: {e}")
 
 if os.environ.get("SNAP"):
     __package_type__ = " [Snap]"
@@ -28,7 +41,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "12.0" + __package_type__
+__version__ = "13.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -201,7 +214,7 @@ try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout,
     QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QProgressBar, QButtonGroup,
     QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
-    from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QProcess, QProcessEnvironment
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop, QProcess, QProcessEnvironment
     from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     from PySide6.QtDBus import QDBusConnection, QDBusInterface, QDBusArgument, QDBusMessage, QDBusUnixFileDescriptor
@@ -569,26 +582,26 @@ class TransferWorker(QThread):
         temp_file_path = None
         try:
             self.message.emit(f"Transferring: {Path(self.url).name}")
-            response = requests.get(self.url, stream=True, timeout=30)
-            response.raise_for_status()
+            req = urllib.request.Request(self.url, headers={"User-Agent": "Zordeer"})
 
-            total_size = int(response.headers.get('content-length', 0))
-            bytes_transferred = 0
+            with urllib.request.urlopen(req, timeout=30) as response:
+                total_size = int(response.headers.get('content-length', 0))
+                bytes_transferred = 0
 
-            cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Zordeer"
-            cache_dir.mkdir(parents=True, exist_ok=True)
+                cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Zordeer"
+                cache_dir.mkdir(parents=True, exist_ok=True)
 
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.tar', dir=cache_dir) as temp_file:
-                temp_file_path = temp_file.name
-                for chunk in response.iter_content(chunk_size=8192):
-                    if self.cancelled and not self.finished_transfer:
-                        self.message.emit(f"Transfer canceled")
-                        return
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.tar', dir=cache_dir) as temp_file:
+                    temp_file_path = temp_file.name
+                    while chunk := response.read(8192):
+                        if self.cancelled and not self.finished_transfer:
+                            self.message.emit("Transfer canceled")
+                            return
 
-                    temp_file.write(chunk)
-                    bytes_transferred += len(chunk)
-                    if total_size > 0:
-                        self.progress.emit(min(int(bytes_transferred / total_size * 100), 100))
+                        temp_file.write(chunk)
+                        bytes_transferred += len(chunk)
+                        if total_size > 0:
+                            self.progress.emit(min(int(bytes_transferred / total_size * 100), 100))
 
             self.message.emit(f"Extracting: {Path(self.url).name}")
 
@@ -724,7 +737,7 @@ class RunnerTransferDialog(QDialog):
         }
         url = urls.get(selected_runner)
         if url:
-            subprocess.Popen(['xdg-open', url])
+            QProcess.startDetached("xdg-open", [url])
 
     def closeEvent(self, event):
         if hasattr(self, "worker") and self.worker.isRunning() and not self.worker.finished_transfer:
@@ -750,9 +763,9 @@ class RunnerTransferDialog(QDialog):
         url = self.runner_urls[runner_type]
 
         try:
-            response = requests.get(url, timeout=(5, 30))
-            response.raise_for_status()
-            releases = response.json()
+            req = urllib.request.Request(url, headers={"User-Agent": "Zordeer"})
+            with urllib.request.urlopen(req, timeout=30) as response:
+                releases = json.loads(response.read().decode("utf-8"))
 
             # Clear existing items
             for btn in self.button_group.buttons():
@@ -797,7 +810,7 @@ class RunnerTransferDialog(QDialog):
 
             self.update_transfer_button_state()
 
-        except requests.exceptions.RequestException as e:
+        except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as e:
             QMessageBox.critical(self, tr("APP_NAME"), tr("TRANSFER_ERROR", error=str(e)))
 
     def update_transfer_button_state(self):
@@ -4066,25 +4079,26 @@ class Zordeer(QMainWindow):
                 self.invocation_list_widget.setCurrentItem(first_visible_item)
 
     def stop_invocation(self):
-        if self.inhibit_cookie is not None:
-            try:
-                from gi.repository import Gio
-                self.inhibit_bus.call_sync(
-                    "org.freedesktop.portal.Desktop",
-                    str(self.inhibit_cookie),
-                    "org.freedesktop.portal.Request",
-                    "Close",
-                    None,
-                    None,
-                    Gio.DBusCallFlags.NONE,
-                    -1,
-                    None
-                )
-            except Exception as e:
-                print(f"[Zordeer]: Failed to close inhibit request: {e}")
-            finally:
-                self.inhibit_cookie = None
-                self.inhibit_bus = None
+        if jeepney_imported and self.inhibit_cookie is not None:
+            cookie_str = str(self.inhibit_cookie)
+            if cookie_str.startswith("/") and cookie_str != "None":
+                try:
+                    request = DBusAddress(
+                        cookie_str,
+                        bus_name="org.freedesktop.portal.Desktop",
+                        interface="org.freedesktop.portal.Request",
+                    )
+                    msg = new_method_call(request, "Close")
+                    self.bus.send_and_get_reply(msg)
+                except Exception as e:
+                    print(f"[Zordeer]: Failed to close inhibit request: {e}")
+                finally:
+                    if getattr(self, "bus", None):
+                        self.bus.close()
+                        self.bus = None
+            else:
+                print(f"[Zordeer]: Invalid inhibit cookie (not a valid object path): {cookie_str}")
+            self.inhibit_cookie = None
         self.setWindowTitle(tr("APP_NAME"))
 
         # Ask Wine to close the game
@@ -4738,26 +4752,35 @@ class Zordeer(QMainWindow):
 
             self.invocation_process.start(command[0], command[1:])
 
-            try:
-                from gi.repository import Gio, GLib
-                self.inhibit_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-                params = GLib.Variant("(sua{sv})", ("", 8, {"reason": GLib.Variant("s", invocation_name)}))
-                result = self.inhibit_bus.call_sync(
-                    "org.freedesktop.portal.Desktop",
-                    "/org/freedesktop/portal/desktop",
-                    "org.freedesktop.portal.Inhibit",
-                    "Inhibit",
-                    params,
-                    None,
-                    Gio.DBusCallFlags.NONE,
-                    -1,
-                    None
-                )
-                self.inhibit_cookie = result.unpack()[0]
-            except Exception as e:
-                print(f"[Zordeer]: Failed to inhibit idle via portal: {e}")
+            if jeepney_imported:
+                try:
+                    self.bus = open_dbus_connection(bus="SESSION")
+
+                    portal = DBusAddress(
+                        "/org/freedesktop/portal/desktop",
+                        bus_name="org.freedesktop.portal.Desktop",
+                        interface="org.freedesktop.portal.Inhibit",
+                    )
+
+                    msg = new_method_call(
+                        portal,
+                        "Inhibit",
+                        "sua{sv}",
+                        (
+                            "",
+                            8,
+                            {"reason": ("s", invocation_name)},
+                        ),
+                    )
+
+                    reply = self.bus.send_and_get_reply(msg)
+                    self.inhibit_cookie = reply.body[0]
+
+                except Exception as e:
+                    print(f"[Zordeer]: Failed to inhibit idle via portal: {e}")
+                    self.inhibit_cookie = None
+            else:
                 self.inhibit_cookie = None
-                self.inhibit_bus = None
             self.last_wineprefix = env.get("WINEPREFIX")
             self.last_executable = str(exec_path_full)
             self.setWindowTitle(tr("INVOCATION_STARTED", invocation_name=invocation_name))
@@ -5001,7 +5024,7 @@ class Zordeer(QMainWindow):
         if chosen_path == "zordeer_dir":
             path = zordeer_dir
             if path and path.exists():
-                subprocess.run(["xdg-open", str(path)])
+                QProcess.startDetached("xdg-open", [str(path)])
             return
 
         invocation_name = self.get_selected_invocation()
@@ -5026,7 +5049,7 @@ class Zordeer(QMainWindow):
             path = Path(invocation_info.get("prefix_path", ""))
 
         if path and path.exists():
-            subprocess.run(["xdg-open", str(path)])
+            QProcess.startDetached("xdg-open", [str(path)])
         else:
             QMessageBox.critical(
                 self,
@@ -5060,11 +5083,25 @@ class SgdbAutoTransferWorker(QThread):
     def cancel(self):
         self._is_cancelled = True
 
-    def _download_best_art(self, session, game_id, art_type):
+    def _get_json(self, url, timeout=15):
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "Zordeer",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _download_bytes(self, url, timeout=10):
+        req = urllib.request.Request(url, headers={"User-Agent": "Zordeer"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+
+    def _download_best_art(self, game_id, art_type):
         url = f"https://www.steamgriddb.com/api/v2/{art_type}/game/{game_id}"
-        resp = session.get(url, timeout=15)
-        resp.raise_for_status()
-        data = resp.json().get("data", [])
+        data = self._get_json(url, timeout=15).get("data", [])
         if not data:
             return None, None
 
@@ -5079,11 +5116,10 @@ class SgdbAutoTransferWorker(QThread):
         if not img_url:
             return None, None
 
-        rt = requests.get(img_url, timeout=10)
-        rt.raise_for_status()
-        return best, rt.content
+        img_data = self._download_bytes(img_url, timeout=10)
+        return best, img_data
 
-    def _process_single_invocation(self, session, item):
+    def _process_single_invocation(self, item):
         invocation_name, toml_file = item
         if self._is_cancelled:
             return None
@@ -5092,10 +5128,9 @@ class SgdbAutoTransferWorker(QThread):
         icon_cache_path = None
 
         try:
-            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{invocation_name}"
-            with session.get(search_url, timeout=15) as resp:
-                resp.raise_for_status()
-                data = resp.json().get("data", [])
+            encoded_name = urllib.parse.quote(invocation_name)
+            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{encoded_name}"
+            data = self._get_json(search_url, timeout=15).get("data", [])
 
             if not data:
                 return None
@@ -5103,11 +5138,10 @@ class SgdbAutoTransferWorker(QThread):
             game = data[0]
             game_id = game.get("id")
             steam_game_name = game.get("name") or str(game_id)
-            # Evita caracteres inválidos no nome do arquivo temporário
             safe_steam_name = re.sub(r'[\\/*?:"<>|]', "_", steam_game_name)
 
             if self.image_type in ("hero", "both") and not self._is_cancelled:
-                best_hero, img_data = self._download_best_art(session, game_id, "heroes")
+                best_hero, img_data = self._download_best_art(game_id, "heroes")
                 if best_hero and img_data:
                     img_url = best_hero.get("url") or best_hero.get("thumb") or ""
                     ext = Path(img_url).suffix
@@ -5117,7 +5151,7 @@ class SgdbAutoTransferWorker(QThread):
                     hero_cache_path.write_bytes(img_data)
 
             if self.image_type in ("icon", "both") and not self._is_cancelled:
-                best_icon, img_data = self._download_best_art(session, game_id, "icons")
+                best_icon, img_data = self._download_best_art(game_id, "icons")
                 if best_icon and img_data:
                     img_url = best_icon.get("thumb") or best_icon.get("url") or ""
                     ext = Path(img_url).suffix
@@ -5133,35 +5167,28 @@ class SgdbAutoTransferWorker(QThread):
             return None
 
     def run(self):
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
         downloads = []
-        session = requests.Session()
-        session.headers.update({"Authorization": f"Bearer {self.api_key}"})
 
-        try:
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                futures = [
-                    executor.submit(self._process_single_invocation, session, item)
-                    for item in self.invocations
-                ]
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [
+                executor.submit(self._process_single_invocation, item)
+                for item in self.invocations
+            ]
 
-                completed = 0
-                for future in as_completed(futures):
-                    if self._is_cancelled:
-                        for f in futures:
-                            f.cancel()
-                        self.canceled.emit()
-                        return
+            completed = 0
+            for future in as_completed(futures):
+                if self._is_cancelled:
+                    for f in futures:
+                        f.cancel()
+                    self.canceled.emit()
+                    return
 
-                    result = future.result()
-                    if result:
-                        downloads.append(result)
+                result = future.result()
+                if result:
+                    downloads.append(result)
 
-                    completed += 1
-                    self.progress.emit(completed)
-        finally:
-            session.close()
+                completed += 1
+                self.progress.emit(completed)
 
         if self._is_cancelled:
             self.canceled.emit()
