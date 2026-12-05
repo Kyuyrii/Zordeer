@@ -4,14 +4,13 @@
 import sys
 import os
 import locale
-import tomlkit
+import tomllib
+import json
 import subprocess
 import shutil
 import requests
 import tarfile
 import io
-import time
-import psutil
 import re
 import shlex
 import random
@@ -29,7 +28,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "11.2" + __package_type__
+__version__ = "12.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -94,6 +93,34 @@ else:
     start_random_invocation_icon = "media-playlist-shuffle-symbolic"
     stop_invocation_icon = "media-playback-stop-symbolic"
 
+def dump_toml(data: dict, file_obj) -> None:
+    lines = []
+
+    def format_val(val) -> str:
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        if isinstance(val, (int, float)):
+            return str(val)
+        if isinstance(val, str):
+            return json.dumps(val, ensure_ascii=False)
+        if isinstance(val, list):
+            return f"[{', '.join(format_val(v) for v in val)}]"
+        raise TypeError(f"Unsupported type: {type(val)}")
+
+    for k, v in data.items():
+        if not isinstance(v, dict):
+            lines.append(f"{k} = {format_val(v)}")
+
+    for section, content in data.items():
+        if isinstance(content, dict):
+            if lines:
+                lines.append("")
+            lines.append(f"[{section}]")
+            for k, v in content.items():
+                lines.append(f"{k} = {format_val(v)}")
+
+    file_obj.write("\n".join(lines) + "\n")
+
 # Translation System
 try:
     locale.setlocale(locale.LC_ALL, '')
@@ -127,8 +154,8 @@ def load_translations():
             for toml_file in translation_folder.glob("zordeer-translation-*.toml"):
                 try:
                     lang_code = toml_file.stem.replace("zordeer-translation-", "")
-                    with open(toml_file, 'r', encoding='utf-8') as f:
-                        lang_data = tomlkit.load(f)
+                    with open(toml_file, 'rb') as f:
+                        lang_data = tomllib.load(f)
 
                     # Add to translations
                     toml_translations[lang_code] = lang_data
@@ -169,18 +196,18 @@ def tr(key, **kwargs):
     # If no translation found, return the key itself
     return key
 
-# PyQt6 Imports
+# PySide6 Imports
 try:
-    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout,
+    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout,
     QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QProgressBar, QButtonGroup,
     QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
-    from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop, QProcess, QProcessEnvironment, QVariant
-    from PyQt6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
-    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-    from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusArgument, QDBusMessage, QDBusUnixFileDescriptor
-    print("[Zordeer]: PyQt6 found")
-except ImportError:
-    print("[Zordeer]: PyQt6 not found")
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QProcess, QProcessEnvironment
+    from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    from PySide6.QtDBus import QDBusConnection, QDBusInterface, QDBusArgument, QDBusMessage, QDBusUnixFileDescriptor
+    print("[Zordeer]: PySide6 loaded")
+except ImportError as e:
+    print(f"[Zordeer]: PySide6 failed to load: {e}")
     sys.exit(1)
 
 INVOCATION_LOCALE_OPTIONS = [
@@ -253,8 +280,8 @@ def load_settings() -> dict:
     defaults = create_default_settings()
 
     try:
-        with open(zordeer_settings_file, "r", encoding="utf-8") as f:
-            data = tomlkit.load(f)
+        with open(zordeer_settings_file, "rb") as f:
+            data = tomllib.load(f)
     except Exception:
         # First creation: save default settings
         save_settings(defaults)
@@ -305,7 +332,7 @@ def save_settings(data: dict) -> None:
     zordeer_config_dir.mkdir(parents=True, exist_ok=True)
     zordeer_settings_file.parent.mkdir(parents=True, exist_ok=True)
     with open(zordeer_settings_file, "w", encoding="utf-8") as f:
-        tomlkit.dump(data, f)
+        dump_toml(data, f)
 
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
@@ -522,10 +549,10 @@ class SettingsDialog(QDialog):
         self.umu_combo.addItems(items)
 
 class TransferWorker(QThread):
-    progress = pyqtSignal(int)
-    message = pyqtSignal(str)
-    finished = pyqtSignal(str)
-    error = pyqtSignal(str)
+    progress = Signal(int)
+    message = Signal(str)
+    finished = Signal(str)
+    error = Signal(str)
 
     def __init__(self, url, runner_name, runners_dir, parent=None):
         super().__init__(parent)
@@ -1276,8 +1303,8 @@ class AddInvocationDialog(QDialog):
                             if f == old_inv_file:
                                 continue  # Skip the current invocation file
                             try:
-                                with open(f, encoding="utf-8") as tf:
-                                    data = tomlkit.load(tf)
+                                with open(f, "rb") as tf:
+                                    data = tomllib.load(tf)
                                     other_prefix = Path(data.get('prefix_path', '')).resolve()
                                     other_exec = Path(data.get('exec_path', '')).resolve() if data.get('exec_path') else None
 
@@ -1341,7 +1368,7 @@ class AddInvocationDialog(QDialog):
             # Save TOML
             try:
                 with open(invocation_file_path, 'w', encoding="utf-8") as tf:
-                    tomlkit.dump(invocation_data, tf)
+                    dump_toml(invocation_data, tf)
             except Exception as e:
                 print(f"[Zordeer]: {e}")
                 QMessageBox.critical(
@@ -1387,8 +1414,8 @@ class AddInvocationDialog(QDialog):
         invocation_file = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
         # Load data
-        with open(invocation_file, encoding='utf-8') as f:
-            invocation_data = tomlkit.load(f)
+        with open(invocation_file, 'rb') as f:
+            invocation_data = tomllib.load(f)
 
         prefix_path = invocation_data.get('prefix_path')
         prefix_in_use_by_others = []
@@ -1399,8 +1426,8 @@ class AddInvocationDialog(QDialog):
                 if f == invocation_file:
                     continue
                 try:
-                    with open(f, encoding="utf-8") as toml_file:
-                        data = tomlkit.load(toml_file)
+                    with open(f, "rb") as toml_file:
+                        data = tomllib.load(toml_file)
                         other_prefix = data.get('prefix_path')
                         if other_prefix and Path(other_prefix).resolve() == Path(prefix_path).resolve():
                             prefix_in_use_by_others.append(data.get('name', 'Unknown'))
@@ -1736,7 +1763,7 @@ class MultipleCreateInvocationsDialog(QDialog):
             # Test if you can write the file
             try:
                 with open(test_path, 'w', encoding="utf-8") as f:
-                    tomlkit.dump({}, f)
+                    dump_toml({}, f)
                 test_path.unlink()
             except Exception as e:
                 QMessageBox.critical(
@@ -1777,7 +1804,7 @@ class MultipleCreateInvocationsDialog(QDialog):
             # Save TOML
             try:
                 with open(file_path, 'w', encoding="utf-8") as f:
-                    tomlkit.dump({
+                    dump_toml({
                         "name": name,
                         "runner": runner,
                         "exec_path": item.path,
@@ -1804,7 +1831,7 @@ class MultipleCreateInvocationsDialog(QDialog):
         if file_path.exists():
             return
         with open(file_path, 'w', encoding="utf-8") as f:
-            tomlkit.dump(data, f)
+            dump_toml(data, f)
 
 class MultipleRemoveInvocationDialog(QDialog):
     def __init__(self, parent=None):
@@ -1889,8 +1916,8 @@ class MultipleRemoveInvocationDialog(QDialog):
 
         for invocation_file in invocation_files:
             try:
-                with open(invocation_file, encoding="utf-8") as f:
-                    invocation_data = tomlkit.load(f)
+                with open(invocation_file, "rb") as f:
+                    invocation_data = tomllib.load(f)
                 name = invocation_data.get("name", invocation_file.stem)
                 checkbox = QCheckBox(name)
                 checkbox.invocation_file = invocation_file
@@ -1940,8 +1967,8 @@ class MultipleRemoveInvocationDialog(QDialog):
                 affected_using = []
                 for f in zordeer_config_dir.glob("invocation-info-*.toml"):
                     try:
-                        with open(f, encoding="utf-8") as toml_file:
-                            data = tomlkit.load(toml_file)
+                        with open(f, "rb") as toml_file:
+                            data = tomllib.load(toml_file)
                             other_prefix = data.get('prefix_path')
                             if other_prefix and Path(other_prefix).resolve() == prefix_path_obj.resolve():
                                 name = data.get("name", f.stem)
@@ -2305,8 +2332,8 @@ class MultipleEditInvocationDialog(QDialog):
         runners = set()
         for cb in self.invocation_checkboxes.values():
             try:
-                with open(cb.invocation_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(cb.invocation_file, "rb") as f:
+                    data = tomllib.load(f)
                 runner = data.get("runner", "")
                 if not runner:
                     runner = tr("PLACEHOLDER_FOR_RUNNER")
@@ -2395,8 +2422,8 @@ class MultipleEditInvocationDialog(QDialog):
         invocation_files = sorted(zordeer_config_dir.glob("invocation-info-*.toml"))
         for invocation_file in invocation_files:
             try:
-                with open(invocation_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(invocation_file, "rb") as f:
+                    data = tomllib.load(f)
                 name = data.get("name", invocation_file.stem)
                 cb = QCheckBox(name)
                 cb.invocation_file = invocation_file
@@ -2412,8 +2439,8 @@ class MultipleEditInvocationDialog(QDialog):
 
         for name, cb in self.invocation_checkboxes.items():
             try:
-                with open(cb.invocation_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(cb.invocation_file, "rb") as f:
+                    data = tomllib.load(f)
                 runner = data.get("runner", "")
                 if not runner:
                     runner = tr("PLACEHOLDER_FOR_RUNNER")
@@ -2467,8 +2494,8 @@ class MultipleEditInvocationDialog(QDialog):
             return
 
         for cb in selected:
-            with open(cb.invocation_file, encoding="utf-8") as f:
-                data = tomlkit.load(f)
+            with open(cb.invocation_file, "rb") as f:
+                data = tomllib.load(f)
 
             # Apply fields
             # Runner
@@ -2590,7 +2617,7 @@ class MultipleEditInvocationDialog(QDialog):
 
             # Save TOML
             with open(cb.invocation_file, "w", encoding="utf-8") as f:
-                tomlkit.dump(data, f)
+                dump_toml(data, f)
 
         self.update_runner_filter()
         self.update_invocation_list(self.search_input.text())
@@ -2734,8 +2761,8 @@ class InvocationInfoViewerDialog(QDialog):
 
         for file in zordeer_config_dir.glob("invocation-info-*.toml"):
             try:
-                with open(file, "r", encoding="utf-8") as f:
-                    inv = tomlkit.load(f)
+                with open(file, "rb") as f:
+                    inv = tomllib.load(f)
                     inv["__filename"] = file.name
                     invocations.append(inv)
             except Exception:
@@ -2789,8 +2816,8 @@ class InvocationInfoViewerDialog(QDialog):
                 file_path = zordeer_config_dir / filename
                 if file_path.exists():
                     try:
-                        with open(file_path, "r", encoding="utf-8") as f:
-                            data = tomlkit.load(f)
+                        with open(file_path, "rb") as f:
+                            data = tomllib.load(f)
                         # Search for content only in these fields
                         for key in ["exec_path", "prefix_path", "language", "fps_hud_type", "env_vars", "invocation_args"]:
                             value = str(data.get(key, "")).lower()
@@ -2830,8 +2857,8 @@ class InvocationInfoViewerDialog(QDialog):
             return
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                inv = tomlkit.load(f)
+            with open(file_path, "rb") as f:
+                inv = tomllib.load(f)
         except Exception:
             self.text_box.clear()
             return
@@ -3023,7 +3050,7 @@ class RunInPrefix(QDialog):
     def highlight_current_exe(self, exe_path):
         for i in range(self.exe_list.topLevelItemCount()):
             item = self.exe_list.topLevelItem(i)
-            item_path = item.data(0, 0x0100)
+            item_path = item.data(0, Qt.ItemDataRole.UserRole)
             item.setSelected(item_path == exe_path)
 
     def keyPressEvent(self, event):
@@ -3047,7 +3074,7 @@ class RunInPrefix(QDialog):
             path_obj = Path(f)
             item = QTreeWidgetItem([path_obj.name])
             # Stores the full path to UserRole
-            item.setData(0, 0x0100, str(path_obj))
+            item.setData(0, Qt.ItemDataRole.UserRole, str(path_obj))
             self.exe_list.addTopLevelItem(item)
 
     def select_folder(self):
@@ -3066,7 +3093,7 @@ class RunInPrefix(QDialog):
                     # Check if file has a supported extension
                     if file_path.suffix.lower() in supported_extensions:
                         item = QTreeWidgetItem([file_path.name])
-                        item.setData(0, 0x0100, str(file_path))
+                        item.setData(0, Qt.ItemDataRole.UserRole, str(file_path))
                         self.exe_list.addTopLevelItem(item)
 
     def start_execution(self):
@@ -3076,11 +3103,11 @@ class RunInPrefix(QDialog):
 
         self.set_execution_locked(True)
 
-        with open(self.real_toml_path, "r", encoding="utf-8") as f:
-            self._original_toml = tomlkit.load(f)
+        with open(self.real_toml_path, "rb") as f:
+            self._original_toml = tomllib.load(f)
 
         # Build queue
-        self.exe_queue = [self.exe_list.topLevelItem(i).data(0, 0x0100)for i in range(self.exe_list.topLevelItemCount())]
+        self.exe_queue = [self.exe_list.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) for i in range(self.exe_list.topLevelItemCount())]
         self.current_index = 0
         self.progress.setMaximum(len(self.exe_queue))
         self.progress.setValue(0)
@@ -3151,7 +3178,7 @@ class RunInPrefix(QDialog):
         # Save ONLY the temporary TOML
         try:
             with open(self.temp_toml_path, "w", encoding="utf-8") as f:
-                tomlkit.dump(mod, f)
+                dump_toml(mod, f)
         except Exception as e:
             QMessageBox.critical(self, tr("APP_NAME"), tr("FAILED_UPDATE_TOML", error=e))
             return
@@ -3460,8 +3487,8 @@ class ShortcutManager(QDialog):
             return invocations
         for f in zordeer_config_dir.glob("invocation-info-*.toml"):
             try:
-                content = f.read_text(encoding="utf-8")
-                data = tomlkit.loads(content)
+                with open(f, "rb") as fh:
+                    data = tomllib.load(fh)
                 name = data.get("name")
                 gui_path = data.get("gui_path", "")
                 exec_path = data.get("exec_path", "")
@@ -4040,19 +4067,24 @@ class Zordeer(QMainWindow):
 
     def stop_invocation(self):
         if self.inhibit_cookie is not None:
-            cookie_str = str(self.inhibit_cookie)
-            if cookie_str.startswith("/") and cookie_str != "None":
-                try:
-                    bus = QDBusConnection.sessionBus()
-                    request = QDBusInterface("org.freedesktop.portal.Desktop",
-                                            cookie_str,
-                                            "org.freedesktop.portal.Request", bus)
-                    request.call("Close")
-                except Exception as e:
-                    print(f"[Zordeer]: Failed to close inhibit request: {e}")
-            else:
-                print(f"[Zordeer]: Invalid inhibit cookie (not a valid object path): {cookie_str}")
-            self.inhibit_cookie = None
+            try:
+                from gi.repository import Gio
+                self.inhibit_bus.call_sync(
+                    "org.freedesktop.portal.Desktop",
+                    str(self.inhibit_cookie),
+                    "org.freedesktop.portal.Request",
+                    "Close",
+                    None,
+                    None,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    None
+                )
+            except Exception as e:
+                print(f"[Zordeer]: Failed to close inhibit request: {e}")
+            finally:
+                self.inhibit_cookie = None
+                self.inhibit_bus = None
         self.setWindowTitle(tr("APP_NAME"))
 
         # Ask Wine to close the game
@@ -4092,8 +4124,8 @@ class Zordeer(QMainWindow):
 
         if mounted_iso_info.exists():
             try:
-                with mounted_iso_info.open("r", encoding="utf-8") as f:
-                    iso_info = tomlkit.load(f)
+                with mounted_iso_info.open("rb") as f:
+                    iso_info = tomllib.load(f)
 
                 loop_device = iso_info.get("loop_device")
                 if loop_device:
@@ -4108,7 +4140,7 @@ class Zordeer(QMainWindow):
                             objects_reply = udisks_obj.call("GetManagedObjects")
 
                             if objects_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                raise RuntimeError(objects_reply.error().message())
+                                raise RuntimeError(objects_reply.errorMessage())
 
                             objects = objects_reply.arguments()[0]
 
@@ -4131,7 +4163,7 @@ class Zordeer(QMainWindow):
                                     unmount_reply = filesystem.call("Unmount", {})
 
                                     if unmount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                        raise RuntimeError(unmount_reply.error().message())
+                                        raise RuntimeError(unmount_reply.errorMessage())
 
                                     print(f"[Zordeer]: ISO unmounted and loop device released: {loop_device}")
                                 except Exception as e:
@@ -4145,7 +4177,7 @@ class Zordeer(QMainWindow):
                                     delete_reply = loop_iface.call("Delete", {})
 
                                     if delete_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                        raise RuntimeError(delete_reply.error().message())
+                                        raise RuntimeError(delete_reply.errorMessage())
                                 except Exception as e:
                                     print(f"[Zordeer]: Failed to delete loop device {loop_device}:<br>{e}")
                             else:
@@ -4214,8 +4246,8 @@ class Zordeer(QMainWindow):
         restored_selection_item = None
         for invocation_file in invocation_files:
             try:
-                with open(invocation_file, encoding="utf-8") as f:
-                    invocation_data = tomlkit.load(f)
+                with open(invocation_file, "rb") as f:
+                    invocation_data = tomllib.load(f)
 
                 item = self.add_invocation_to_list(invocation_data)
                 item.setData(Qt.ItemDataRole.UserRole, invocation_file)
@@ -4223,7 +4255,7 @@ class Zordeer(QMainWindow):
                 if selected_invocation_file and selected_invocation_file == invocation_file:
                     restored_selection_item = item
 
-            except (IOError, tomlkit.exceptions.ParseError) as e:
+            except (IOError, tomllib.TOMLDecodeError) as e:
                 print(f"[Zordeer]: Error loading file {invocation_file}: {e}")
 
         # Restores the selection
@@ -4247,22 +4279,21 @@ class Zordeer(QMainWindow):
 
         for toml_file in zordeer_config_dir.glob("invocation-info-*.toml"):
             try:
-                with open(toml_file, 'r+', encoding='utf-8') as f:
-                    data = tomlkit.load(f)
-                    modified = False
+                with open(toml_file, 'rb') as f:
+                    data = tomllib.load(f)
+                modified = False
 
-                    for field in ['exec_path', 'prefix_path', 'art_path', 'gui_path']:
-                        if field in data and '/App/Zordeer/' in data[field]:
-                            old_base = data[field].split('/App/Zordeer/')[0]
-                            if old_base != current_base:
-                                data[field] = data[field].replace(old_base, current_base, 1)
-                                modified = True
+                for field in ['exec_path', 'prefix_path', 'art_path', 'gui_path']:
+                    if field in data and '/App/Zordeer/' in data[field]:
+                        old_base = data[field].split('/App/Zordeer/')[0]
+                        if old_base != current_base:
+                            data[field] = data[field].replace(old_base, current_base, 1)
+                            modified = True
 
-                    if modified:
-                        f.seek(0)
-                        tomlkit.dump(data, f)
-                        f.truncate()
-            except:
+                if modified:
+                    with open(toml_file, 'w', encoding='utf-8') as f:
+                        dump_toml(data, f)
+            except Exception:
                 continue
 
     def add_invocation(self):
@@ -4294,8 +4325,8 @@ class Zordeer(QMainWindow):
         safe_invocation_name = invocation_name.replace(" ", "_").lower()
         invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
-        with invocation_file_path.open('r', encoding='utf-8') as f:
-            invocation_data = tomlkit.load(f)
+        with invocation_file_path.open('rb') as f:
+            invocation_data = tomllib.load(f)
 
         dialog = AddInvocationDialog(self, invocation_data)
         dialog.exec()
@@ -4330,8 +4361,8 @@ class Zordeer(QMainWindow):
         invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
         try:
-            with invocation_file_path.open('r', encoding='utf-8') as f:
-                invocation_data = tomlkit.load(f)
+            with invocation_file_path.open('rb') as f:
+                invocation_data = tomllib.load(f)
             print(f"[Zordeer]: Invocation info loaded successfully for: {invocation_name}")
 
             exec_path_full = Path(invocation_data['exec_path'])
@@ -4466,7 +4497,7 @@ class Zordeer(QMainWindow):
                                 loop_reply = manager.call("LoopSetup", fd_arg, {})
 
                                 if loop_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(loop_reply.error().message())
+                                    raise RuntimeError(loop_reply.errorMessage())
 
                                 loop_object_path = loop_reply.arguments()[0]
 
@@ -4476,7 +4507,7 @@ class Zordeer(QMainWindow):
                                 device_reply = block_props.call("Get", "org.freedesktop.UDisks2.Block", "Device")
 
                                 if device_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(device_reply.error().message())
+                                    raise RuntimeError(device_reply.errorMessage())
 
                                 device_node = device_reply.arguments()[0]
                                 loop_device = str(device_node).rstrip('\x00')
@@ -4487,7 +4518,7 @@ class Zordeer(QMainWindow):
                                 mount_reply = filesystem.call("Mount", {})
 
                                 if mount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(mount_reply.error().message())
+                                    raise RuntimeError(mount_reply.errorMessage())
 
                                 mount_point = Path(str(mount_reply.arguments()[0]))
 
@@ -4527,14 +4558,15 @@ class Zordeer(QMainWindow):
                             QMessageBox.critical(self, tr("APP_NAME"), tr("ISO_MOUNT_POINT_NOT_FOUND"))
                             return
 
-                # Look for the .exe inside the ISO
+                # Look for the .exe inside the ISO without blocking the UI thread
                 exe_files = []
                 for _ in range(20):
-                    QApplication.processEvents()
                     exe_files = list(mount_point.glob("setup.exe")) or list(mount_point.rglob("*.exe"))
                     if exe_files:
                         break
-                    time.sleep(0.3)
+                    loop = QEventLoop()
+                    QTimer.singleShot(300, loop.quit)
+                    loop.exec()
 
                 if not exe_files:
                     QMessageBox.critical(self, tr("APP_NAME"), tr("ISO_NO_EXE_FOUND", iso=str(iso_path)))
@@ -4546,7 +4578,7 @@ class Zordeer(QMainWindow):
                 # Save mounted ISO info
                 mounted_iso_info = zordeer_config_dir / "mounted_iso_info.toml"
                 with mounted_iso_info.open("w", encoding="utf-8") as f:
-                    tomlkit.dump({
+                    dump_toml({
                         "iso_path": str(iso_path),
                         "loop_device": loop_device,
                         "mount_point": str(mount_point)
@@ -4707,54 +4739,28 @@ class Zordeer(QMainWindow):
             self.invocation_process.start(command[0], command[1:])
 
             try:
-                bus = QDBusConnection.sessionBus()
-
-                message = QDBusMessage.createMethodCall(
+                from gi.repository import Gio, GLib
+                self.inhibit_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                params = GLib.Variant("(sua{sv})", ("", 8, {"reason": GLib.Variant("s", invocation_name)}))
+                result = self.inhibit_bus.call_sync(
                     "org.freedesktop.portal.Desktop",
                     "/org/freedesktop/portal/desktop",
                     "org.freedesktop.portal.Inhibit",
-                    "Inhibit"
+                    "Inhibit",
+                    params,
+                    None,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    None
                 )
-
-                message.setArguments([
-                    "",
-                    QDBusArgument(8, 3),
-                    {"reason": QVariant(invocation_name)}
-                ])
-
-                reply = bus.call(message)
-
-                if reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                    raise RuntimeError(reply.error().message())
-
-                self.inhibit_cookie = reply.arguments()[0]
+                self.inhibit_cookie = result.unpack()[0]
             except Exception as e:
                 print(f"[Zordeer]: Failed to inhibit idle via portal: {e}")
                 self.inhibit_cookie = None
+                self.inhibit_bus = None
             self.last_wineprefix = env.get("WINEPREFIX")
             self.last_executable = str(exec_path_full)
             self.setWindowTitle(tr("INVOCATION_STARTED", invocation_name=invocation_name))
-
-            # Give Proton some time to spawn child processes
-            for _ in range(30):
-                QApplication.processEvents()
-                time.sleep(0.1)
-
-            # Capture real process
-            try:
-                if self.invocation_process is not None and self.invocation_process.state() == QProcess.ProcessState.Running:
-                    parent = psutil.Process(self.invocation_process.processId())
-                    children = parent.children(recursive=True)
-                    if children:
-                        self.real_invocation_process = children[-1]
-                        print(f"[Zordeer]: Invocation initiated as PID {self.real_invocation_process.pid}")
-                    else:
-                        self.real_invocation_process = None
-                else:
-                    self.real_invocation_process = None
-            except psutil.NoSuchProcess as e:
-                print(f"[Zordeer]: Process not found while capturing real invocation process: {e}")
-                self.real_invocation_process = None
 
         except Exception as e:
             QMessageBox.critical(self, tr("APP_NAME"), tr("INVOCATION_START_ERROR", error=str(e)))
@@ -4850,12 +4856,11 @@ class Zordeer(QMainWindow):
             QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
             return
 
-        # Invocations list. Also includes cases where paths are filled in but the files do not exist
         invocations = []
         for toml_file in zordeer_config_dir.glob("invocation-info-*.toml"):
             try:
-                with open(toml_file, "r", encoding="utf-8") as fh:
-                    invocation = tomlkit.load(fh)
+                with open(toml_file, "rb") as fh:
+                    invocation = tomllib.load(fh)
                 invocation_name = invocation.get("name") or invocation.get("display_name") or invocation.get("id")
                 art_path = invocation.get("art_path", "")
                 gui_path = invocation.get("gui_path", "")
@@ -4894,178 +4899,40 @@ class Zordeer(QMainWindow):
         if confirm != QMessageBox.StandardButton.Yes:
             return
 
-        # Create progress dialog
-        progress_dialog = QProgressDialog(tr("AUTO_TRANSFER_IN_PROGRESS"), tr("CANCEL_BUTTON"), 0, 100, self)
+        progress_dialog = QProgressDialog(tr("AUTO_TRANSFER_IN_PROGRESS"), tr("CANCEL_BUTTON"), 0, len(invocations), self)
         progress_dialog.setWindowTitle(tr("APP_NAME"))
         progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        progress_dialog.setAutoClose(True)
-        progress_dialog.setAutoReset(True)
+        progress_dialog.setAutoClose(False)
+        progress_dialog.setAutoReset(False)
         progress_dialog.setMinimumWidth(400)
+        progress_dialog.setValue(0)
         progress_dialog.show()
 
-        self._cancel_auto = False
-        progress_dialog.canceled.connect(lambda: setattr(self, '_cancel_auto', True))
-
-        # Progress setup
-        total = len(invocations)
-        progress_dialog.setMaximum(total)
-        progress_dialog.setValue(0)
-        QApplication.processEvents()
-
-        # Cache directories
         cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Zordeer"
         heroes_tmp_dir = cache_base / "sgdb_heroes"
         icons_tmp_dir = cache_base / "sgdb_icons"
         heroes_tmp_dir.mkdir(parents=True, exist_ok=True)
         icons_tmp_dir.mkdir(parents=True, exist_ok=True)
 
-        completed = 0
-        downloads = []  # Stores the hero and icon paths before copying
+        self.sgdb_worker = SgdbAutoTransferWorker(api_key, invocations, image_type, heroes_tmp_dir, icons_tmp_dir)
+        progress_dialog.canceled.connect(self.sgdb_worker.cancel)
+        self.sgdb_worker.progress.connect(progress_dialog.setValue)
 
-        for invocation_name, toml_file in invocations:
-            if self._cancel_auto or progress_dialog.wasCanceled():
-                break
+        def cleanup():
+            shutil.rmtree(cache_base, ignore_errors=True)
+            progress_dialog.close()
+            self.sgdb_worker.deleteLater()
+            self.sgdb_worker = None
 
-            hero_cache_path = None
-            icon_cache_path = None
-
-            try:
-                # Search on SteamGridDB
-                search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{invocation_name}"
-                headers = {"Authorization": f"Bearer {api_key}"}
-
-                with requests.get(search_url, headers=headers, timeout=15) as resp:
-                    resp.raise_for_status()
-                    data = resp.json().get("data", [])
-
-                if not data:
-                    completed += 1
-                    progress_dialog.setValue(completed)
-                    QApplication.processEvents()
-                    continue
-
-                game = data[0]
-                game_id = game.get("id")
-                steam_game_name = game.get("name") or str(game_id)
-
-                # Download hero using ArtworkLoader
-                if image_type in ("hero", "both") and not self._cancel_auto and not progress_dialog.wasCanceled():
-                    hero_loader = ArtworkLoader(api_key, game_id, "heroes")
-
-                    # Create a local event loop to wait for the thread
-                    loop = QEventLoop()
-                    hero_results = []
-
-                    def on_hero_finished(results):
-                        nonlocal hero_results
-                        hero_results = results
-                        loop.quit()
-
-                    def on_hero_error(error_msg):
-                        print(f"[Zordeer]: Error downloading hero art: {error_msg}")
-                        loop.quit()
-
-                    hero_loader.finished.connect(on_hero_finished)
-                    hero_loader.error.connect(on_hero_error)
-                    hero_loader.start()
-
-                    # Process events while waiting
-                    timer = QTimer()
-                    timer.timeout.connect(lambda: QApplication.processEvents())
-                    timer.start(100)
-
-                    loop.exec()
-                    timer.stop()
-
-                    # Process hero results
-                    if hero_results and len(hero_results) > 0:
-                        # Sort by score if available
-                        best_hero = hero_results[0] # First item is the highest scored (due to API ordering)
-
-                        if best_hero and best_hero.get("img_data"):
-                            img_data = best_hero["img_data"]
-                            img_url = best_hero["url"]
-
-                            if img_url:
-                                ext = Path(img_url).suffix
-                                if not ext or len(ext) > 6:
-                                    ext = ".png"
-
-                                # Save to cache first
-                                hero_cache_filename = heroes_tmp_dir / f"{steam_game_name}_hero_{best_hero['id']}{ext}"
-                                with hero_cache_filename.open("wb") as fh:
-                                    fh.write(img_data)
-                                hero_cache_path = hero_cache_filename
-
-                # Download icon using ArtworkLoader
-                if image_type in ("icon", "both") and not self._cancel_auto and not progress_dialog.wasCanceled():
-                    icon_loader = ArtworkLoader(api_key, game_id, "icons")
-
-                    # Create a local event loop to wait for the thread
-                    loop = QEventLoop()
-                    icon_results = []
-
-                    def on_icon_finished(results):
-                        nonlocal icon_results
-                        icon_results = results
-                        loop.quit()
-
-                    def on_icon_error(error_msg):
-                        print(f"[Zordeer]: Error downloading icon: {error_msg}")
-                        loop.quit()
-
-                    icon_loader.finished.connect(on_icon_finished)
-                    icon_loader.error.connect(on_icon_error)
-                    icon_loader.start()
-
-                    # Process events while waiting
-                    timer = QTimer()
-                    timer.timeout.connect(lambda: QApplication.processEvents())
-                    timer.start(100)
-
-                    loop.exec()
-                    timer.stop()
-
-                    # Process icon results
-                    if icon_results and len(icon_results) > 0:
-                        # Sort by score if available
-                        best_icon = icon_results[0] # First item is the highest scored (due to API ordering)
-
-                        if best_icon and best_icon.get("img_data"):
-                            img_data = best_icon["img_data"]
-                            img_url = best_icon["url"]
-
-                            if img_url:
-                                ext = Path(img_url).suffix
-                                if not ext or len(ext) > 6:
-                                    ext = ".png"
-
-                                # Save to cache first
-                                icon_cache_filename = icons_tmp_dir / f"{steam_game_name}_icon_{best_icon['id']}{ext}"
-                                with icon_cache_filename.open("wb") as fh:
-                                    fh.write(img_data)
-                                icon_cache_path = icon_cache_filename
-
-                # Store for later copying
-                downloads.append((invocation_name, toml_file, hero_cache_path, icon_cache_path))
-
-            except Exception as e:
-                print(f"[Zordeer]: General error in {invocation_name}: {e}")
-            finally:
-                completed += 1
-                progress_dialog.setValue(completed)
-                QApplication.processEvents()
-
-        # After all downloads are complete, copy from cache to art/gui
-        if not self._cancel_auto and not progress_dialog.wasCanceled():
+        def on_transfer_finished(downloads):
             for invocation_name, toml_file, hero_cache_path, icon_cache_path in downloads:
                 normalized = invocation_name.lower().replace(" ", "_").replace("/", "_").replace("\\", "_")
                 copied_hero = False
                 copied_icon = False
 
                 try:
-                    with open(toml_file, "r", encoding="utf-8") as fh:
-                        invocation_toml = tomlkit.load(fh)
+                    with open(toml_file, "rb") as fh:
+                        invocation_toml = tomllib.load(fh)
                 except Exception:
                     invocation_toml = {}
 
@@ -5075,8 +4942,6 @@ class Zordeer(QMainWindow):
                         shutil.copy2(hero_cache_path, dest_art)
                         invocation_toml["art_path"] = str(dest_art)
                         copied_hero = True
-
-                        # Delete the file from the cache folder when finished
                         hero_cache_path.unlink()
                     except Exception:
                         copied_hero = False
@@ -5087,8 +4952,6 @@ class Zordeer(QMainWindow):
                         shutil.copy2(icon_cache_path, dest_icon)
                         invocation_toml["gui_path"] = str(dest_icon)
                         copied_icon = True
-
-                        # Delete the file from the cache folder when finished
                         icon_cache_path.unlink()
                     except Exception:
                         copied_icon = False
@@ -5096,20 +4959,21 @@ class Zordeer(QMainWindow):
                 if copied_hero or copied_icon:
                     try:
                         with open(toml_file, "w", encoding="utf-8") as fh:
-                            tomlkit.dump(invocation_toml, fh)
+                            dump_toml(invocation_toml, fh)
                     except Exception:
                         pass
 
-        # Clear downloads list to free memory
-        downloads.clear()
-
-        shutil.rmtree(cache_base, ignore_errors=True)
-
-        if not self._cancel_auto and not progress_dialog.wasCanceled():
+            cleanup()
             QMessageBox.information(self, tr("APP_NAME"), tr("AUTO_TRANSFER_FINISHED"))
+            self.load_invocations()
 
-        self.load_invocations()
-        progress_dialog.close()
+        def on_transfer_canceled():
+            cleanup()
+            self.load_invocations()
+
+        self.sgdb_worker.finished_transfer.connect(on_transfer_finished)
+        self.sgdb_worker.canceled.connect(on_transfer_canceled)
+        self.sgdb_worker.start()
 
     def run_in_prefix_dialog(self):
         invocation_name = self.get_selected_invocation()
@@ -5148,8 +5012,8 @@ class Zordeer(QMainWindow):
         safe_invocation_name = invocation_name.replace(" ", "_").lower()
         base_file = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
-        with base_file.open("r", encoding="utf-8") as f:
-            invocation_info = tomlkit.load(f)
+        with base_file.open("rb") as f:
+            invocation_info = tomllib.load(f)
 
         path = None
         if chosen_path == "exec":
@@ -5179,77 +5043,130 @@ class Zordeer(QMainWindow):
             tr("ABOUT_ZORDEER"),
             tr("ABOUT_TEXT_HTML"))
 
-class ArtworkLoader(QThread):
-    finished = pyqtSignal(list)  # List of artworks [{id, url, img_data}, ...]
-    error = pyqtSignal(str)
-    progress = pyqtSignal(int)   # 0 to 100%
+class SgdbAutoTransferWorker(QThread):
+    progress = Signal(int)
+    finished_transfer = Signal(list)
+    canceled = Signal()
 
-    def __init__(self, api_key, game_id, art_type="heroes"):
+    def __init__(self, api_key, invocations, image_type, heroes_tmp_dir, icons_tmp_dir):
         super().__init__()
         self.api_key = api_key
-        self.game_id = game_id
-        self.art_type = art_type  # "heroes" or "icons"
+        self.invocations = invocations
+        self.image_type = image_type
+        self.heroes_tmp_dir = heroes_tmp_dir
+        self.icons_tmp_dir = icons_tmp_dir
+        self._is_cancelled = False
 
-    def download_image(self, art):
-        # Attempt to find the best available URL, in descending order of priority
+    def cancel(self):
+        self._is_cancelled = True
+
+    def _download_best_art(self, session, game_id, art_type):
+        url = f"https://www.steamgriddb.com/api/v2/{art_type}/game/{game_id}"
+        resp = session.get(url, timeout=15)
+        resp.raise_for_status()
+        data = resp.json().get("data", [])
+        if not data:
+            return None, None
+
+        best = data[0]
         img_url = (
-            art.get("thumb")
-            or art.get("thumb_url")
-            or (art.get("thumbs")[0] if isinstance(art.get("thumbs"), list) and art.get("thumbs") else None)
-            or art.get("full")
-            or art.get("url")
+            best.get("thumb")
+            or best.get("thumb_url")
+            or (best.get("thumbs")[0] if isinstance(best.get("thumbs"), list) and best.get("thumbs") else None)
+            or best.get("full")
+            or best.get("url")
         )
+        if not img_url:
+            return None, None
 
-        img_data = None
-        if img_url:
-            try:
-                rt = requests.get(img_url, timeout=10)
-                rt.raise_for_status()
-                img_data = rt.content
-            except Exception:
-                img_data = None  # If it fails, continue
+        rt = requests.get(img_url, timeout=10)
+        rt.raise_for_status()
+        return best, rt.content
 
-        return {
-            "id": art.get("id"),
-            "url": img_url,
-            "img_data": img_data
-        }
+    def _process_single_invocation(self, session, item):
+        invocation_name, toml_file = item
+        if self._is_cancelled:
+            return None
 
-    def run(self):
+        hero_cache_path = None
+        icon_cache_path = None
+
         try:
-            headers = {"Authorization": f"Bearer {self.api_key}"}
-            url = f"https://www.steamgriddb.com/api/v2/{self.art_type}/game/{self.game_id}"
-            resp = requests.get(url, headers=headers, timeout=20)
-            resp.raise_for_status()
-            data = resp.json().get("data", [])
+            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{invocation_name}"
+            with session.get(search_url, timeout=15) as resp:
+                resp.raise_for_status()
+                data = resp.json().get("data", [])
 
             if not data:
-                self.finished.emit([])
-                return
+                return None
 
-            from concurrent.futures import ThreadPoolExecutor, as_completed
+            game = data[0]
+            game_id = game.get("id")
+            steam_game_name = game.get("name") or str(game_id)
+            # Evita caracteres inválidos no nome do arquivo temporário
+            safe_steam_name = re.sub(r'[\\/*?:"<>|]', "_", steam_game_name)
 
-            results = [None] * len(data)
-            total = len(data)
+            if self.image_type in ("hero", "both") and not self._is_cancelled:
+                best_hero, img_data = self._download_best_art(session, game_id, "heroes")
+                if best_hero and img_data:
+                    img_url = best_hero.get("url") or best_hero.get("thumb") or ""
+                    ext = Path(img_url).suffix
+                    if not ext or len(ext) > 6:
+                        ext = ".png"
+                    hero_cache_path = self.heroes_tmp_dir / f"{safe_steam_name}_hero_{best_hero['id']}{ext}"
+                    hero_cache_path.write_bytes(img_data)
 
+            if self.image_type in ("icon", "both") and not self._is_cancelled:
+                best_icon, img_data = self._download_best_art(session, game_id, "icons")
+                if best_icon and img_data:
+                    img_url = best_icon.get("thumb") or best_icon.get("url") or ""
+                    ext = Path(img_url).suffix
+                    if not ext or len(ext) > 6:
+                        ext = ".png"
+                    icon_cache_path = self.icons_tmp_dir / f"{safe_steam_name}_icon_{best_icon['id']}{ext}"
+                    icon_cache_path.write_bytes(img_data)
+
+            return (invocation_name, toml_file, hero_cache_path, icon_cache_path)
+
+        except Exception as e:
+            print(f"[Zordeer]: General error in {invocation_name}: {e}")
+            return None
+
+    def run(self):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        downloads = []
+        session = requests.Session()
+        session.headers.update({"Authorization": f"Bearer {self.api_key}"})
+
+        try:
             with ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {}
-                for idx, art in enumerate(data):
-                    future = executor.submit(self.download_image, art)
-                    futures[future] = idx
+                futures = [
+                    executor.submit(self._process_single_invocation, session, item)
+                    for item in self.invocations
+                ]
 
                 completed = 0
                 for future in as_completed(futures):
-                    idx = futures[future]
-                    results[idx] = future.result()
+                    if self._is_cancelled:
+                        for f in futures:
+                            f.cancel()
+                        self.canceled.emit()
+                        return
+
+                    result = future.result()
+                    if result:
+                        downloads.append(result)
+
                     completed += 1
-                    # Updates the progress bar
-                    self.progress.emit(int(completed / total * 100))
+                    self.progress.emit(completed)
+        finally:
+            session.close()
 
-            self.finished.emit(results)
-
-        except Exception as e:
-            self.error.emit(f"[Zordeer]: Failed to load arts: {e}")
+        if self._is_cancelled:
+            self.canceled.emit()
+        else:
+            self.finished_transfer.emit(downloads)
 
 if __name__ == "__main__":
     # Loads settings

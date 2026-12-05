@@ -30,10 +30,12 @@
     </p>
   </description>
   <releases>
-    <release version="11.2" date="2026-12-01">
+    <release version="12.0" date="2026-12-05">
       <description>
         <ul>
-          <li>The naming convention for .desktop files has been changed so that the name and icon are linked to the window.</li>
+          <li>Ported to PySide6.</li>
+          <li>tomlkit replaced with json and tomllib.</li>
+          <li>Trying to improve the SteamGridDB image transfer tool.</li>
         </ul>
       </description>
     </release>
