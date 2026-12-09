@@ -9,7 +9,7 @@
     <name>Kyuyrii</name>
   </developer>
   <name>Zordeer</name>
-  <summary>A simple Qt game launcher</summary>
+  <summary>Windows game invoker</summary>
 
   <recommends>
     <control>keyboard</control>
@@ -26,10 +26,20 @@
   </categories>
   <description>
     <p>
-      A Qt launcher for games that run via Wine/Proton/UMU. Designed to work both inside and outside the Snapd and Flatpak sandboxes.
+      A Windows game invoker that uses Wine and UMU. Designed to work both inside and outside the Snapd and Flatpak sandboxes.
     </p>
   </description>
   <releases>
+    <release version="14.0" date="2026-12-08">
+      <description>
+        <ul>
+          <li>org.freedesktop.ScreenSaver will be used outside of Flatpak instead of org.freedesktop.portal.Inhibit.</li>
+          <li>Clicking the Zordeer icon in the system tray will change the window's visibility.</li>
+          <li>The translation files in the Zordeer/translation folder are now prioritized.</li>
+          <li>Added function to prevent invalid names.</li>
+        </ul>
+      </description>
+    </release>
     <release version="13.0" date="2026-12-05">
       <description>
         <ul>
@@ -55,12 +65,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1684" height="1030">https://raw.githubusercontent.com/Kyuyrii/Zordeer/5c8e56b14ebeefc11ee095783fcd56460fbbe880/metainfo/zordeer_kde_neon.png</image>
-      <caption>Zordeer on KDE Neon</caption>
-    </screenshot>
-
-    <screenshot>
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Zordeer/494e73669077c7573667a8873788fbfa99f0437b/metainfo/zordeer_lubuntu.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Zordeer/1471911571e52242f6ace0dec528f92da235b9ae/metainfo/zordeer_lubuntu.png</image>
       <caption>Zordeer on Lubuntu</caption>
     </screenshot>
   </screenshots>

@@ -22,15 +22,14 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Jeepney Imports
-try:
-    from jeepney import DBusAddress, new_method_call
-    from jeepney.io.blocking import open_dbus_connection
-    jeepney_imported = True
-    print("[Zordeer]: jeepney loaded")
-except ImportError as e:
-    jeepney_imported = False
-    print(f"[Zordeer]: jeepney failed to load: {e}")
+# Jeepney imports
+if os.environ.get("container") == "flatpak":
+    try:
+        from jeepney import DBusAddress, new_method_call
+        from jeepney.io.blocking import open_dbus_connection
+        print("[Zordeer]: jeepney loaded")
+    except ImportError as e:
+        print(f"[Zordeer]: jeepney failed to load: {e}")
 
 if os.environ.get("SNAP"):
     __package_type__ = " [Snap]"
@@ -41,7 +40,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "13.0" + __package_type__
+__version__ = "14.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -167,6 +166,8 @@ def load_translations():
             for toml_file in translation_folder.glob("zordeer-translation-*.toml"):
                 try:
                     lang_code = toml_file.stem.replace("zordeer-translation-", "")
+                    if lang_code in toml_translations:
+                        continue
                     with open(toml_file, 'rb') as f:
                         lang_data = tomllib.load(f)
 
@@ -346,6 +347,20 @@ def save_settings(data: dict) -> None:
     zordeer_settings_file.parent.mkdir(parents=True, exist_ok=True)
     with open(zordeer_settings_file, "w", encoding="utf-8") as f:
         dump_toml(data, f)
+
+forbidden_chars = set('/\\"$`%\n\r\0')
+forbidden_chars_display = " ".join(c for c in sorted(forbidden_chars) if c.isprintable())
+
+def is_valid_name(name: str) -> bool:
+    if not name or not name.strip():
+        return False
+    if name in {".", ".."}:
+        return False
+    if any(c in forbidden_chars for c in name):
+        return False
+    if len(name.encode("utf-8")) > 240:
+        return False
+    return True
 
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
@@ -1196,6 +1211,14 @@ class AddInvocationDialog(QDialog):
             safe_invocation_name = invocation_data["name"].replace(" ", "_").lower()
             invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
+            # Validate name and filename before modifying files/folders
+            if not is_valid_name(invocation_data["name"]) or not is_valid_name(invocation_file_path.name):
+                QMessageBox.critical(
+                    self,
+                    tr("APP_NAME"),
+                    tr("NAME_INVALID", chars=forbidden_chars_display))
+                return
+
             # Check for duplicate invocation name
             if (
                 invocation_file_path.exists() and
@@ -1773,16 +1796,12 @@ class MultipleCreateInvocationsDialog(QDialog):
                     tr("INVOCATION_IN_MULTIPLE_CREATE_ALREADY_EXISTS", name=name))
                 return
 
-            # Test if you can write the file
-            try:
-                with open(test_path, 'w', encoding="utf-8") as f:
-                    dump_toml({}, f)
-                test_path.unlink()
-            except Exception as e:
+            # Validate name and filename
+            if not is_valid_name(name) or not is_valid_name(test_path.name):
                 QMessageBox.critical(
                     self,
                     tr("APP_NAME"),
-                    tr("NAME_INVALID_IN_MULTIPLE", name=name, error=str(e)))
+                    tr("NAME_INVALID_IN_MULTIPLE", name=name, chars=forbidden_chars_display))
                 return
 
         selected_lang = self.language_input.currentText()
@@ -1837,14 +1856,6 @@ class MultipleCreateInvocationsDialog(QDialog):
 
         self.parent().load_invocations()
         self.accept()
-
-    def save_invocation_data(self, data):
-        safe_name = data["name"].replace(" ", "_").lower()
-        file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
-        if file_path.exists():
-            return
-        with open(file_path, 'w', encoding="utf-8") as f:
-            dump_toml(data, f)
 
 class MultipleRemoveInvocationDialog(QDialog):
     def __init__(self, parent=None):
@@ -3955,6 +3966,7 @@ class Zordeer(QMainWindow):
         tray_menu.addAction(close_zordeer)
 
         self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.activated.connect(self.icon_activated)
         self.tray_icon.show()
 
         start_minimized = settings["window"].get("start_minimized", False)
@@ -4027,6 +4039,10 @@ class Zordeer(QMainWindow):
         invocation_name = item.text()
         self.start_invocation(invocation_name)
 
+    def icon_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.toggle_window()
+
     def toggle_window(self):
         if self.isVisible():
             self.hide()
@@ -4079,25 +4095,28 @@ class Zordeer(QMainWindow):
                 self.invocation_list_widget.setCurrentItem(first_visible_item)
 
     def stop_invocation(self):
-        if jeepney_imported and self.inhibit_cookie is not None:
-            cookie_str = str(self.inhibit_cookie)
-            if cookie_str.startswith("/") and cookie_str != "None":
-                try:
-                    request = DBusAddress(
-                        cookie_str,
-                        bus_name="org.freedesktop.portal.Desktop",
-                        interface="org.freedesktop.portal.Request",
-                    )
-                    msg = new_method_call(request, "Close")
-                    self.bus.send_and_get_reply(msg)
-                except Exception as e:
-                    print(f"[Zordeer]: Failed to close inhibit request: {e}")
-                finally:
-                    if getattr(self, "bus", None):
-                        self.bus.close()
-                        self.bus = None
-            else:
-                print(f"[Zordeer]: Invalid inhibit cookie (not a valid object path): {cookie_str}")
+        if self.inhibit_cookie is not None:
+            if os.environ.get("container") == "flatpak":
+                cookie_str = str(self.inhibit_cookie)
+                if cookie_str.startswith("/") and cookie_str != "None":
+                    try:
+                        request = DBusAddress(
+                            cookie_str,
+                            bus_name="org.freedesktop.portal.Desktop",
+                            interface="org.freedesktop.portal.Request",
+                        )
+                        msg = new_method_call(request, "Close")
+                        self.bus.send_and_get_reply(msg)
+                    except Exception as e:
+                        print(f"[Zordeer]: Failed to close inhibit request: {e}")
+                    finally:
+                        if getattr(self, "bus", None):
+                            self.bus.close()
+                            self.bus = None
+                else:
+                    print(f"[Zordeer]: Invalid inhibit cookie (not a valid object path): {cookie_str}")
+            elif isinstance(self.inhibit_cookie, int):
+                QDBusConnection.disconnectFromBus("zordeer_inhibit")
             self.inhibit_cookie = None
         self.setWindowTitle(tr("APP_NAME"))
 
@@ -4752,7 +4771,7 @@ class Zordeer(QMainWindow):
 
             self.invocation_process.start(command[0], command[1:])
 
-            if jeepney_imported:
+            if os.environ.get("container") == "flatpak":
                 try:
                     self.bus = open_dbus_connection(bus="SESSION")
 
@@ -4780,7 +4799,28 @@ class Zordeer(QMainWindow):
                     print(f"[Zordeer]: Failed to inhibit idle via portal: {e}")
                     self.inhibit_cookie = None
             else:
-                self.inhibit_cookie = None
+                try:
+                    bus = QDBusConnection.connectToBus(
+                        QDBusConnection.BusType.SessionBus, "zordeer_inhibit"
+                    )
+                    msg = QDBusMessage.createMethodCall(
+                        "org.freedesktop.ScreenSaver",
+                        "/org/freedesktop/ScreenSaver",
+                        "org.freedesktop.ScreenSaver",
+                        "Inhibit",
+                    )
+                    msg.setArguments([tr("APP_NAME"), invocation_name])
+                    reply = bus.call(msg)
+                    if reply.type() == QDBusMessage.MessageType.ReplyMessage and reply.arguments():
+                        self.inhibit_cookie = int(reply.arguments()[0])
+                    else:
+                        print(f"[Zordeer]: Failed to inhibit idle via ScreenSaver: {reply.errorMessage()}")
+                        QDBusConnection.disconnectFromBus("zordeer_inhibit")
+                        self.inhibit_cookie = None
+                except Exception as e:
+                    print(f"[Zordeer]: Failed to inhibit idle via ScreenSaver: {e}")
+                    QDBusConnection.disconnectFromBus("zordeer_inhibit")
+                    self.inhibit_cookie = None
             self.last_wineprefix = env.get("WINEPREFIX")
             self.last_executable = str(exec_path_full)
             self.setWindowTitle(tr("INVOCATION_STARTED", invocation_name=invocation_name))

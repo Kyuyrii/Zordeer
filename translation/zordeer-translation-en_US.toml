@@ -1,10 +1,12 @@
 language_name = "English USA"
 
 ABOUT_TEXT_HTML = """<b>Zordeer</b><br>
+Windows game invoker.<br>
+Made with PySide6 and QtWidgets.<br>
 Version: {__version__}<br>
-A Qt launcher for games that run via Wine/Proton/UMU.<br>
-License: <a href='https://www.gnu.org/licenses/gpl-3.0.html.en'>GPLv3</a><br>
-Created by {__creator__}"""
+License: <a href='https://www.gnu.org/licenses/gpl-3.0.html'>GPLv3</a><br>
+Created by: {__creator__}<br>
+Code origin: <a href='https://github.com/Kyuyrii/Zordeer'>Zordeer Repository</a>"""
 ABOUT_ZORDEER = "About Zordeer"
 ADD_FILES = "Add files"
 ADD_FOLDER = "Add folder"
@@ -100,8 +102,8 @@ MULTIPLE_INVOCATION_CREATOR = "Bulk creator"
 MULTIPLE_INVOCATION_EDITOR = "Bulk editor"
 MULTIPLE_INVOCATION_REMOVER = "Bulk remover"
 NAME = "Name"
-NAME_INVALID = "The name is invalid, select another."
-NAME_INVALID_IN_MULTIPLE = "The name '{name}' is invalid, select another."
+NAME_INVALID = "The name is invalid.<br>Check if any of the characters below are being used.<br><b>{chars}</b>"
+NAME_INVALID_IN_MULTIPLE = "This name is invalid: <b>{name}</b><br>Check if any of the characters below are being used.<br><b>{chars}</b>"
 NO_EXEC_PATH = "An executable file has not been selected for this invocation."
 NO_EXECUTABLE_SELECTED = "No executables in the list"
 NO_FILES_EXTRACTED = "No files were extracted from the archive."
