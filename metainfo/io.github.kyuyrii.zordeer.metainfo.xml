@@ -30,6 +30,18 @@
     </p>
   </description>
   <releases>
+    <release version="15.0" date="2026-12-10">
+      <description>
+        <ul>
+          <li>Added the ZORDEER_INVOCATION_LOG variable to create .log files when an invocation is started.</li>
+          <li>Added drag and drop to the main window, Run in prefix, and Multiple create invocations.</li>
+          <li>Added option to run winecfg, control, explorer, and notepad via Run in prefix.</li>
+          <li>Improved invalid path checking in Start invocation and Shortcut manager.</li>
+          <li>Added option to use GitHub token to avoid 403 error when trying to transfer runners.</li>
+          <li>New command-line arguments have been added; use --help to see them all.</li>
+        </ul>
+      </description>
+    </release>
     <release version="14.0" date="2026-12-08">
       <description>
         <ul>

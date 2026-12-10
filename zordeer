@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 
 # Jeepney imports
 if os.environ.get("container") == "flatpak":
@@ -40,7 +41,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "14.0" + __package_type__
+__version__ = "15.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -79,6 +80,41 @@ else:
     zordeer_runner_dir = zordeer_dir / "runner"
     zordeer_umu_dir = zordeer_dir / "umu"
     zordeer_umu_folders_path = zordeer_dir / "runtime"
+
+if "--help" in sys.argv:
+    print(
+        f"Yo! Here are some ways to use Zordeer version {__version__}\n"
+        "Arguments:\n"
+        "  --list-invocations                    List the existing invocations.\n"
+        "  --start-invocation NAME               Start a specific invocation, enclose the NAME in double quotes or normalize it.\n"
+        "  --start-random-invocation             Start a random invocation\n"
+        "  --stop-and-start-invocation NAME      Stop the current invocation and start a specific invocation.\n"
+        "  --stop-and-start-random-invocation    Stop the current invocation and start a random invocation\n"
+        "  --stop-invocation                     Stop the current invocation.\n"
+        "  --toggle-window                       Show or hide the main window\n"
+        "  --close-zordeer                       Stop the current invocation and close the Zordeer.\n"
+        "  --help                                Show this help message\n\n"
+        "Environment variables:\n"
+        "  ZORDEER_HOME_DIR                      Defines where Zordeer will create the App/Zordeer folder.\n"
+        "  ZORDEER_DISABLE_UMU                   Set the value to '1' to disable the use of UMU.\n"
+        "  ZORDEER_INVOCATION_LOG                Set the value to '1' to create .log files in subfolders of Zordeer/log."
+    )
+    sys.exit(0)
+
+if "--list-invocations" in sys.argv:
+    if zordeer_config_dir.exists():
+        names = []
+        for f in zordeer_config_dir.glob("invocation-info-*.toml"):
+            try:
+                with open(f, "rb") as tf:
+                    data = tomllib.load(tf)
+                    if data.get("name"):
+                        names.append(data["name"])
+            except Exception:
+                continue
+        for name in sorted(names, key=str.lower):
+            print(name)
+    sys.exit(0)
 
 if os.environ.get("XDG_CURRENT_DESKTOP", "").lower() not in ("kde"):
     add_invocation_icon = "list-add"
@@ -151,19 +187,21 @@ def load_translations():
     # Translation folders
     translation_dirs = [
         zordeer_dir / "translation",
-        Path(sys.argv[0]).parent / "translation",
+        Path(sys.argv[0]).resolve().parent / "translation",
+        Path(sys.argv[0]).resolve().parent.parent / "share" / "Zordeer" / "translation",
     ]
 
     if "XDG_DATA_DIRS" in os.environ:
         for path in os.environ["XDG_DATA_DIRS"].split(":"):
-            translation_dirs.append(Path(path) / "Zordeer" / "translation")
+            if path:
+                translation_dirs.append(Path(path) / "Zordeer" / "translation")
     else:
         translation_dirs.append(Path("/usr/share/Zordeer/translation"))
         translation_dirs.append(Path("/usr/local/share/Zordeer/translation"))
 
     for translation_folder in translation_dirs:
         if translation_folder.exists():
-            for toml_file in translation_folder.glob("zordeer-translation-*.toml"):
+            for toml_file in sorted(translation_folder.glob("zordeer-translation-*.toml")):
                 try:
                     lang_code = toml_file.stem.replace("zordeer-translation-", "")
                     if lang_code in toml_translations:
@@ -216,7 +254,7 @@ try:
     QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QProgressBar, QButtonGroup,
     QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
     from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop, QProcess, QProcessEnvironment
-    from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor, QImageReader
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     from PySide6.QtDBus import QDBusConnection, QDBusInterface, QDBusArgument, QDBusMessage, QDBusUnixFileDescriptor
     print("[Zordeer]: PySide6 loaded")
@@ -269,7 +307,6 @@ def create_default_settings() -> dict:
             "art_width_classic": 420,
             "art_width_grid": 298,
             "search_bar_visible": False,
-            "toolbar_visible": True,
         },
         "window": {
             "isMaximized": "",
@@ -285,6 +322,7 @@ def create_default_settings() -> dict:
             "default_runner": "indefinite",
             "umu_version": "indefinite",
             "sgdb_apikey": "",
+            "github_token": "",
             "umu_runtime_update": True,
         }
     }
@@ -449,7 +487,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(runner_label, 5, 0)
         layout.addWidget(self.runner_combo, 5, 1)
 
-        # UMU launcher Choice
+        # UMU version Choice
         umu_label = QLabel(tr("UMU_VERSION"))
         self.umu_combo = QComboBox()
         self.populate_umu_versions()
@@ -475,15 +513,22 @@ class SettingsDialog(QDialog):
         layout.addWidget(api_label, 7, 0)
         layout.addWidget(self.api_input, 7, 1)
 
+        # GitHub Token
+        github_token_label = QLabel(tr("GITHUB_TOKEN_LABEL"))
+        self.github_token_input = QLineEdit()
+        self.github_token_input.setText(self.settings["other"].get("github_token", ""))
+        layout.addWidget(github_token_label, 8, 0)
+        layout.addWidget(self.github_token_input, 8, 1)
+
         # Umu runtime update
         self.umu_runtime_update_checkbox = QCheckBox(tr("UMU_RUNTIME_UPDATE"))
         self.umu_runtime_update_checkbox.setChecked(self.settings["other"].get("umu_runtime_update", True))
-        layout.addWidget(self.umu_runtime_update_checkbox, 8, 0, 1, 2)
+        layout.addWidget(self.umu_runtime_update_checkbox, 9, 0, 1, 2)
 
         # Save button
         save_btn = QPushButton(tr("SAVE_BUTTON"))
         save_btn.clicked.connect(self.save_and_close)
-        layout.addWidget(save_btn, 9, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(save_btn, 10, 1, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.setLayout(layout)
 
@@ -527,6 +572,7 @@ class SettingsDialog(QDialog):
         else:
             self.settings["other"]["default_runner"] = selected_runner
         self.settings["other"]["sgdb_apikey"] = self.api_input.text().strip()
+        self.settings["other"]["github_token"] = self.github_token_input.text().strip()
         if selected_umu == tr("INDEFINITE"):
             self.settings["other"]["umu_version"] = "indefinite"
         else:
@@ -682,7 +728,7 @@ class RunnerTransferDialog(QDialog):
         # Runner selection layout
         selection_layout = QHBoxLayout()
         self.runner_combo = QComboBox()
-        self.runner_combo.addItems(["GE-Proton", "Proton-CachyOS", "UMU-launcher", "UMU-Proton", "DW-Proton", "Kron4ek"])
+        self.runner_combo.addItems(["Proton-CachyOS", "GE-Proton", "UMU-launcher", "UMU-Proton", "DW-Proton", "Kron4ek"])
         selection_layout.addWidget(self.runner_combo)
         main_layout.addLayout(selection_layout)
 
@@ -729,11 +775,12 @@ class RunnerTransferDialog(QDialog):
         self.progress_bar.setMaximum(100)
         self.progress_bar.setValue(0)
         main_layout.addWidget(self.progress_bar)
+        self._releases_cache = {}
 
         # Map of runner URLs
         self.runner_urls = {
-            "GE-Proton": "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases",
             "Proton-CachyOS": "https://api.github.com/repos/CachyOS/proton-cachyos/releases",
+            "GE-Proton": "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases",
             "UMU-launcher": "https://api.github.com/repos/Open-Wine-Components/umu-launcher/releases",
             "UMU-Proton": "https://api.github.com/repos/Open-Wine-Components/umu-proton/releases",
             "DW-Proton": "https://dawn.wine/api/v1/repos/dawn-winery/dwproton/releases",
@@ -743,8 +790,8 @@ class RunnerTransferDialog(QDialog):
     def open_runner_repo(self):
         selected_runner = self.runner_combo.currentText()
         urls = {
-            "GE-Proton": "https://github.com/GloriousEggroll/proton-ge-custom",
             "Proton-CachyOS": "https://github.com/CachyOS/proton-cachyos",
+            "GE-Proton": "https://github.com/GloriousEggroll/proton-ge-custom",
             "UMU-launcher": "https://github.com/Open-Wine-Components/umu-launcher",
             "UMU-Proton": "https://github.com/Open-Wine-Components/umu-proton",
             "DW-Proton": "https://dawn.wine/dawn-winery/dwproton",
@@ -776,11 +823,27 @@ class RunnerTransferDialog(QDialog):
 
     def load_releases(self, runner_type):
         url = self.runner_urls[runner_type]
+        if runner_type == "DW-Proton":
+            url = f"{url}?limit=30"
+            headers = {"User-Agent": "Zordeer", "Accept": "application/json"}
+        else:
+            url = f"{url}?per_page=30"
+            headers = {"User-Agent": "Zordeer", "Accept": "application/vnd.github+json"}
+            github_token = (
+                load_settings()["other"].get("github_token", "").strip()
+                or os.environ.get("GITHUB_TOKEN", "").strip()
+            )
+            if github_token:
+                headers["Authorization"] = f"Bearer {github_token}"
 
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Zordeer"})
-            with urllib.request.urlopen(req, timeout=30) as response:
-                releases = json.loads(response.read().decode("utf-8"))
+            if runner_type in self._releases_cache:
+                releases = self._releases_cache[runner_type]
+            else:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    releases = json.loads(response.read().decode("utf-8"))
+                self._releases_cache[runner_type] = releases
 
             # Clear existing items
             for btn in self.button_group.buttons():
@@ -796,6 +859,9 @@ class RunnerTransferDialog(QDialog):
             first_rb = None
 
             for release in releases[:30]:
+                if release.get("prerelease") or release.get("draft"):
+                    continue
+
                 for asset in release.get('assets', []):
                     display_name = None
 
@@ -825,7 +891,7 @@ class RunnerTransferDialog(QDialog):
 
             self.update_transfer_button_state()
 
-        except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as e:
+        except (urllib.error.URLError, json.JSONDecodeError, OSError) as e:
             QMessageBox.critical(self, tr("APP_NAME"), tr("TRANSFER_ERROR", error=str(e)))
 
     def update_transfer_button_state(self):
@@ -1075,7 +1141,7 @@ class AddInvocationDialog(QDialog):
 
     def update_prefix_path(self, name):
         # Generates a default prefix path based on the invocation name.
-        invocation_prefix = name.replace(" ", "_").lower()
+        invocation_prefix = name.strip().replace(" ", "_").lower()
         if invocation_prefix:
             default_path = zordeer_invocation_dir / invocation_prefix
             self.prefix_path_input.setText(str(default_path))
@@ -1176,7 +1242,7 @@ class AddInvocationDialog(QDialog):
         gui_path = self.invocation_gui_input.text().strip()
 
         return {
-            "name": self.name_input.text(),
+            "name": self.name_input.text().strip(),
             "runner": selected_runner,
             "exec_path": self.exec_path_input.text(),
             "prefix_path": prefix_text,
@@ -1570,6 +1636,7 @@ class MultipleCreateInvocationsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("MULTIPLE_INVOCATION_CREATOR"))
         self.resize(700, 500)
+        self.setAcceptDrops(True)
 
         self.main_layout = QVBoxLayout(self)
 
@@ -1616,9 +1683,12 @@ class MultipleCreateInvocationsDialog(QDialog):
         btn_layout = QHBoxLayout()
         self.add_files_button = QPushButton(tr("ADD_FILES"))
         self.add_files_button.clicked.connect(self.add_files)
+        self.add_folder_button = QPushButton(tr("ADD_FOLDER"))
+        self.add_folder_button.clicked.connect(self.add_folder)
         self.remove_item_button = QPushButton(tr("REMOVE_SELECTED"))
         self.remove_item_button.clicked.connect(self.remove_selected_item)
         btn_layout.addWidget(self.add_files_button)
+        btn_layout.addWidget(self.add_folder_button)
         btn_layout.addWidget(self.remove_item_button)
         self.main_layout.addLayout(btn_layout)
 
@@ -1632,13 +1702,43 @@ class MultipleCreateInvocationsDialog(QDialog):
 
         self.paths = []
 
-    # Utility functions
-
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             # Prevents Enter from triggering something that is not selected
             return
         super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            for url in event.mimeData().urls():
+                if url.isLocalFile():
+                    event.acceptProposedAction()
+                    return
+        event.ignore()
+
+    def dropEvent(self, event):
+        supported_extensions = {'.exe', '.msi', '.iso'}
+        added = False
+
+        for url in event.mimeData().urls():
+            if not url.isLocalFile():
+                continue
+
+            path_obj = Path(url.toLocalFile())
+
+            if path_obj.is_file() and path_obj.suffix.lower() in supported_extensions:
+                self.add_file_item(str(path_obj))
+                added = True
+            elif path_obj.is_dir():
+                for file_path in path_obj.iterdir():
+                    if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
+                        self.add_file_item(str(file_path))
+                        added = True
+
+        if added:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def populate_runners(self):
         runners = [runner.name for runner in zordeer_runner_dir.iterdir() if runner.is_dir()]
@@ -1660,6 +1760,23 @@ class MultipleCreateInvocationsDialog(QDialog):
         tr("EXECUTABLE_FILE_FILTER"))
         for f in files:
             self.add_file_item(f)
+
+    def add_folder(self):
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            tr("SELECT_FOLDER"),
+            str(zordeer_home_dir))
+
+        if folder:
+            folder_path = Path(folder)
+            supported_extensions = {'.exe', '.msi', '.iso'}
+
+            try:
+                for file_path in sorted(folder_path.iterdir()):
+                    if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
+                        self.add_file_item(str(file_path))
+            except PermissionError:
+                pass
 
     def remove_selected_item(self):
         selected = self.file_list.currentItem()
@@ -2968,6 +3085,7 @@ class RunInPrefix(QDialog):
         self.invocation_name = invocation_name
         self.setWindowTitle(tr("RUN_IN_PREFIX_INVOCATION_NAME", invocation_name=invocation_name))
         self.resize(500, 500)
+        self.setAcceptDrops(True)
         self._has_printed_waiting_message = False
 
         # Preventive cleanup: delete old leftovers
@@ -2988,6 +3106,21 @@ class RunInPrefix(QDialog):
         self.exe_list.setRootIsDecorated(True)
         self.exe_list.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
         layout.addWidget(self.exe_list)
+
+        # Wine builtin tools selector
+        cmd_layout = QHBoxLayout()
+        self.cmd_combo = QComboBox()
+        self.cmd_combo.addItems([
+            "winecfg",
+            "control",
+            "explorer",
+            "notepad",
+        ])
+        self.add_cmd_btn = QPushButton(tr("ADD_TOOL"))
+        self.add_cmd_btn.clicked.connect(self.add_wine_tool)
+        cmd_layout.addWidget(self.add_cmd_btn)
+        cmd_layout.addWidget(self.cmd_combo)
+        layout.addLayout(cmd_layout)
 
         # Grid layout for buttons (2x2)
         grid_buttons = QGridLayout()
@@ -3064,6 +3197,53 @@ class RunInPrefix(QDialog):
         # Backup of the original TOML in memory (loaded in start_execution)
         self._original_toml = None
 
+    def dragEnterEvent(self, event):
+        if not self.run_btn.isEnabled():
+            event.ignore()
+            return
+        if event.mimeData().hasUrls():
+            for url in event.mimeData().urls():
+                if url.isLocalFile():
+                    event.acceptProposedAction()
+                    return
+        event.ignore()
+
+    def dropEvent(self, event):
+        if not self.run_btn.isEnabled():
+            event.ignore()
+            return
+
+        supported_extensions = {'.exe', '.msi', '.iso'}
+        added = False
+
+        for url in event.mimeData().urls():
+            if not url.isLocalFile():
+                continue
+
+            path_obj = Path(url.toLocalFile())
+
+            try:
+                if path_obj.is_file() and path_obj.suffix.lower() in supported_extensions:
+                    item = QTreeWidgetItem([path_obj.name])
+                    item.setData(0, Qt.ItemDataRole.UserRole, str(path_obj))
+                    self.exe_list.addTopLevelItem(item)
+                    added = True
+
+                elif path_obj.is_dir():
+                    for file_path in path_obj.iterdir():
+                        if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
+                            item = QTreeWidgetItem([file_path.name])
+                            item.setData(0, Qt.ItemDataRole.UserRole, str(file_path))
+                            self.exe_list.addTopLevelItem(item)
+                            added = True
+            except PermissionError:
+                continue
+
+        if added:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
     def remove_selected(self):
         selected = self.exe_list.selectedItems()
         if selected:
@@ -3088,6 +3268,14 @@ class RunInPrefix(QDialog):
         self.exe_queue = []
         self.current_index = 0
         self.progress.setValue(0)
+
+    def add_wine_tool(self):
+        cmd = self.cmd_combo.currentText().strip()
+        if not cmd:
+            return
+        item = QTreeWidgetItem([cmd])
+        item.setData(0, Qt.ItemDataRole.UserRole, cmd)
+        self.exe_list.addTopLevelItem(item)
 
     def select_files(self):
         files, _ = QFileDialog.getOpenFileNames(
@@ -3254,6 +3442,8 @@ class RunInPrefix(QDialog):
         self.select_folder_btn.setEnabled(not locked)
         self.remove_btn.setEnabled(not locked)
         self.clear_btn.setEnabled(not locked)
+        self.cmd_combo.setEnabled(not locked)
+        self.add_cmd_btn.setEnabled(not locked)
 
         for radio in (self.radio_clean, self.radio_automatic, self.radio_normal):
             radio.setEnabled(not locked)
@@ -3617,22 +3807,36 @@ class ShortcutManager(QDialog):
         desktop_dir = Path(self.desktop_dir_input.text().strip())
         applications_dir = Path(self.applications_dir_input.text().strip())
 
-        # Create desktop directory if it doesn't exist
+        # Create desktop directory if it doesn't exist and test write access
         try:
             desktop_dir.mkdir(parents=True, exist_ok=True)
+            test_file = desktop_dir / ".zordeer_test"
+            test_file.touch()
+            test_file.unlink()
         except Exception:
             QMessageBox.warning(
                 self,
                 tr("APP_NAME"),
-                tr("ERROR_CREATING_SHORTCUTS_LOCATION", path=desktop_dir))
+                tr("PERMISSION_DENIED_PATH", path=desktop_dir))
             return
 
-        # Check if applications directory exists
+        # Check if applications directory exists and test write access
         if not applications_dir.exists():
             QMessageBox.warning(
                 self,
                 tr("APP_NAME"),
-                tr("ERROR_CREATING_SHORTCUTS_LOCATION", path=applications_dir))
+                tr("PERMISSION_DENIED_PATH", path=applications_dir))
+            return
+
+        try:
+            test_file = applications_dir / ".zordeer_test"
+            test_file.touch()
+            test_file.unlink()
+        except Exception:
+            QMessageBox.warning(
+                self,
+                tr("APP_NAME"),
+                tr("PERMISSION_DENIED_PATH", path=applications_dir))
             return
 
         old_desktop_dir = Path(self.shortcut_manager_info.get("desktop_dir", ""))
@@ -3709,7 +3913,8 @@ class ShortcutManager(QDialog):
             "Type=Application",
             "StartupNotify=false",
             "Terminal=false",
-            f"Comment={tr('SHORTCUT_COMMENT', name=name)}"
+            f"Comment={tr('SHORTCUT_COMMENT', name=name)}",
+            f"GenericName={tr('GENERIC_NAME_DOT_DESKTOP')}",
         ]
 
         try:
@@ -3737,6 +3942,7 @@ class Zordeer(QMainWindow):
             QApplication.setStyle(wanted)
         self.setWindowTitle(tr("APP_NAME"))
         self.setMinimumSize(300, 160)
+        self.setAcceptDrops(True)
         self.invocation_process = None
 
         # Add the icon to the main window
@@ -3769,7 +3975,7 @@ class Zordeer(QMainWindow):
         self.toolbar = QToolBar()
         self.toolbar.setMovable(False)
         self.toolbar.setFloatable(False)
-        self.toolbar.setVisible(settings["design"].get("toolbar_visible", True))
+        self.toolbar.toggleViewAction().setVisible(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.toolbar)
 
         # ===== MenuBar =====
@@ -3871,12 +4077,6 @@ class Zordeer(QMainWindow):
         self.main_layout = QVBoxLayout()
         self.central_widget.setLayout(self.main_layout)
 
-        if not settings["design"].get("toolbar_visible", True):
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            self.central_widget.customContextMenuRequested.connect(self.show_global_context_menu)
-
-        self.toolbar.visibilityChanged.connect(self.save_toolbar_visibility)
-
         self.invocation_list_widget = QListWidget()
         self.invocation_list_widget.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
 
@@ -3921,23 +4121,12 @@ class Zordeer(QMainWindow):
 
         self.fix_invocation_paths()
 
-        self.load_invocations()
+        if not start_minimized:
+            self.load_invocations()
 
         # Visibility based on Zordeer settings
         visible = settings["design"].get("search_bar_visible", False)
         self.search_bar.setVisible(visible)
-
-        # ===== Context menu =====
-        self.global_context_menu = QMenu(self)
-        self.global_context_menu.clear()
-        # Menu of toolbar
-        self.global_context_menu.addAction(self.run_action)
-        self.global_context_menu.addAction(self.stop_invocation_action)
-        self.global_context_menu.addAction(self.start_random_invocation_action)
-        self.global_context_menu.addAction(self.add_invocation_action)
-        self.global_context_menu.addAction(self.edit_invocation_action)
-        self.global_context_menu.addAction(self.search_action)
-        self.global_context_menu.addSeparator()
 
         # ===== System Tray Icon =====
         self.tray_icon = QSystemTrayIcon(self)
@@ -3995,21 +4184,6 @@ class Zordeer(QMainWindow):
         self.invocation_list_widget.setIconSize(QSize(width, height))
         self.load_invocations()
 
-    def show_global_context_menu(self, pos):
-        global_pos = self.central_widget.mapToGlobal(pos)
-        self.global_context_menu.popup(global_pos)
-
-    def save_toolbar_visibility(self, visible):
-        settings = load_settings()
-        settings["design"]["toolbar_visible"] = visible
-        save_settings(settings)
-
-        if not visible:
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            self.central_widget.customContextMenuRequested.connect(self.show_global_context_menu)
-        else:
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-
     def toggle_search_bar(self):
         visible = not self.search_bar.isVisible()
         self.search_bar.setVisible(visible)
@@ -4030,9 +4204,20 @@ class Zordeer(QMainWindow):
 
     def start_random_invocation(self):
         if self.invocation_list_widget.count() == 0:
-            QMessageBox.information(
-                self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+            invocation_files = sorted(zordeer_config_dir.glob("invocation-info-*.toml"))
+            if not invocation_files:
+                QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+                return
+            chosen_file = random.choice(invocation_files)
+            try:
+                with open(chosen_file, "rb") as f:
+                    data = tomllib.load(f)
+            except Exception as e:
+                QMessageBox.critical(self, tr("APP_NAME"), tr("INVOCATION_START_ERROR", error=str(e)))
+                return
+            self.start_invocation(data.get("name", chosen_file.stem))
             return
+
         idx = random.randint(0, self.invocation_list_widget.count() - 1)
         item = self.invocation_list_widget.item(idx)
         self.invocation_list_widget.setCurrentItem(item)
@@ -4046,15 +4231,17 @@ class Zordeer(QMainWindow):
     def toggle_window(self):
         if self.isVisible():
             self.hide()
+            self.invocation_list_widget.clear()
+            self._last_selected_items.clear()
         else:
+            self.load_invocations()
             self.show()
             self.raise_()
             self.activateWindow()
 
     def closeEvent(self, event):
         settings = load_settings()
-        settings["design"]["search_bar_visible"] = self.search_bar.isVisible()
-        settings["design"]["toolbar_visible"] = self.toolbar.isVisible()
+        settings["design"]["search_bar_visible"] = not self.search_bar.isHidden()
         settings["window"]["windowSize"] = [self.size().width(), self.size().height()]
         settings["window"]["isMaximized"] = self.isMaximized()
         settings["window"]["isFullScreen"] = self.isFullScreen()
@@ -4075,6 +4262,91 @@ class Zordeer(QMainWindow):
         else:
             save_settings(settings)
             QApplication.quit()
+
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) == 1 and urls[0].isLocalFile():
+            path_obj = Path(urls[0].toLocalFile())
+            if path_obj.is_file() and path_obj.suffix.lower() in {".exe", ".msi", ".iso"}:
+                name = path_obj.stem.strip()
+                safe_name = name.replace(" ", "_").lower()
+                invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
+                if (
+                    is_valid_name(name)
+                    and is_valid_name(invocation_file_path.name)
+                    and not invocation_file_path.exists()
+                ):
+                    event.acceptProposedAction()
+                    return
+        event.ignore()
+
+    def dropEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile():
+            event.ignore()
+            return
+
+        path_obj = Path(urls[0].toLocalFile())
+        if not path_obj.is_file() or path_obj.suffix.lower() not in {".exe", ".msi", ".iso"}:
+            event.ignore()
+            return
+
+        name = path_obj.stem.strip()
+        safe_name = name.replace(" ", "_").lower()
+        invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
+
+        if (
+            not is_valid_name(name)
+            or not is_valid_name(invocation_file_path.name)
+            or invocation_file_path.exists()
+        ):
+            event.ignore()
+            return
+
+        # Detect prefix from drive_c, or fall back to default prefix path
+        prefix_path = path_obj.parent
+        while prefix_path != prefix_path.parent:
+            if prefix_path.name.lower() == "drive_c":
+                prefix_path = prefix_path.parent
+                break
+            prefix_path = prefix_path.parent
+        else:
+            prefix_path = zordeer_invocation_dir / safe_name
+
+        try:
+            prefix_path.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+
+        invocation_data = {
+            "name": name,
+            "runner": "",
+            "exec_path": str(path_obj),
+            "prefix_path": str(prefix_path),
+            "art_path": "",
+            "gui_path": "",
+            "language": "",
+            "force_opengl": False,
+            "show_fps": False,
+            "fps_hud_type": "",
+            "env_vars": "",
+            "invocation_args": "",
+        }
+
+        try:
+            with open(invocation_file_path, "w", encoding="utf-8") as tf:
+                dump_toml(invocation_data, tf)
+        except Exception:
+            event.ignore()
+            return
+
+        self.load_invocations()
+
+        items = self.invocation_list_widget.findItems(name, Qt.MatchFlag.MatchFixedString)
+        if items:
+            self.invocation_list_widget.setCurrentItem(items[0])
+
+        event.acceptProposedAction()
 
     def filter_invocations(self, text):
         text = text.lower()
@@ -4144,9 +4416,11 @@ class Zordeer(QMainWindow):
                     self.invocation_process.waitForFinished(1000)
             self.invocation_process = None
 
+        if getattr(self, "invocation_log_file", None):
+            self.invocation_log_file.close()
+            self.invocation_log_file = None
+
         # Clear internal references
-        if hasattr(self, "last_executable"):
-            self.last_executable = None
         if hasattr(self, "last_wineserver_path"):
             self.last_wineserver_path = None
         if hasattr(self, "last_wineprefix"):
@@ -4274,6 +4548,15 @@ class Zordeer(QMainWindow):
         if not zordeer_config_dir.exists():
             return
 
+        layout_mode = load_settings()["design"].get("layout_mode", "classic")
+        default_icon = None
+        if layout_mode != "list":
+            base_icon = QIcon.fromTheme("applications-games")
+            pixmap = base_icon.pixmap(self.invocation_list_widget.iconSize())
+            default_icon = QIcon()
+            for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Active, QIcon.Mode.Disabled):
+                default_icon.addPixmap(pixmap, mode, QIcon.State.Off)
+
         invocation_files = sorted(zordeer_config_dir.glob("invocation-info-*.toml"))
 
         restored_selection_item = None
@@ -4282,7 +4565,7 @@ class Zordeer(QMainWindow):
                 with open(invocation_file, "rb") as f:
                     invocation_data = tomllib.load(f)
 
-                item = self.add_invocation_to_list(invocation_data)
+                item = self.add_invocation_to_list(invocation_data, layout_mode, default_icon)
                 item.setData(Qt.ItemDataRole.UserRole, invocation_file)
 
                 if selected_invocation_file and selected_invocation_file == invocation_file:
@@ -4308,7 +4591,8 @@ class Zordeer(QMainWindow):
 
     def fix_invocation_paths(self):
         # Fix paths in all invocations if they don't match current zordeer_dir
-        current_base = str(zordeer_home_dir)
+        current_zordeer_dir = str(zordeer_dir)
+        markers = ("/App/Zordeer/", "/io.github.kyuyrii.zordeer/data/Zordeer/")
 
         for toml_file in zordeer_config_dir.glob("invocation-info-*.toml"):
             try:
@@ -4317,11 +4601,15 @@ class Zordeer(QMainWindow):
                 modified = False
 
                 for field in ['exec_path', 'prefix_path', 'art_path', 'gui_path']:
-                    if field in data and '/App/Zordeer/' in data[field]:
-                        old_base = data[field].split('/App/Zordeer/')[0]
-                        if old_base != current_base:
-                            data[field] = data[field].replace(old_base, current_base, 1)
-                            modified = True
+                    val = data.get(field, "")
+                    for marker in markers:
+                        if marker in val:
+                            suffix = val.split(marker, 1)[1]
+                            new_val = f"{current_zordeer_dir}/{suffix}"
+                            if new_val != val:
+                                data[field] = new_val
+                                modified = True
+                            break
 
                 if modified:
                     with open(toml_file, 'w', encoding='utf-8') as f:
@@ -4398,15 +4686,15 @@ class Zordeer(QMainWindow):
                 invocation_data = tomllib.load(f)
             print(f"[Zordeer]: Invocation info loaded successfully for: {invocation_name}")
 
-            exec_path_full = Path(invocation_data['exec_path'])
-            prefix_path = Path(invocation_data['prefix_path'])
+            raw_exec = invocation_data['exec_path'].strip()
+            is_wine_builtin = (
+                safe_invocation_name.endswith("_ztffrip")
+                and "/" not in raw_exec
+                and not raw_exec.lower().endswith((".exe", ".msi", ".iso"))
+            )
 
-            if not exec_path_full.exists():
-                QMessageBox.critical(
-                    self,
-                    tr("APP_NAME"),
-                    tr("EXEC_PATH_NOT_FOUND", path=str(exec_path_full)))
-                return
+            exec_path_full = Path(f"{raw_exec}.exe" if is_wine_builtin else raw_exec)
+            prefix_path = Path(invocation_data['prefix_path'])
 
             if not prefix_path.exists():
                 QMessageBox.critical(
@@ -4415,18 +4703,47 @@ class Zordeer(QMainWindow):
                     tr("PREFIX_PATH_NOT_FOUND", path=str(prefix_path)))
                 return
 
-            if exec_path_full.suffix.lower() not in (".exe", ".msi", ".iso"):
-                if str(exec_path_full) == ".":
-                    QMessageBox.critical(
-                        self,
-                        tr("APP_NAME"),
-                        tr("NO_EXEC_PATH"))
-                else:
-                    QMessageBox.critical(
-                        self,
-                        tr("APP_NAME"),
-                        tr("EXEC_PATH_INVALID", path=str(exec_path_full)))
+            try:
+                test_file = prefix_path / ".zordeer_test"
+                test_file.touch()
+                test_file.unlink()
+            except PermissionError:
+                QMessageBox.warning(
+                    self,
+                    tr("APP_NAME"),
+                    tr("PERMISSION_DENIED_PATH", path=str(prefix_path)))
                 return
+
+            if not is_wine_builtin:
+                if not exec_path_full.exists():
+                    QMessageBox.critical(
+                        self,
+                        tr("APP_NAME"),
+                        tr("EXEC_PATH_NOT_FOUND", path=str(exec_path_full)))
+                    return
+
+                try:
+                    with exec_path_full.open("rb"):
+                        pass
+                except PermissionError:
+                    QMessageBox.warning(
+                        self,
+                        tr("APP_NAME"),
+                        tr("PERMISSION_DENIED_PATH", path=str(exec_path_full)))
+                    return
+
+                if exec_path_full.suffix.lower() not in (".exe", ".msi", ".iso"):
+                    if str(exec_path_full) == ".":
+                        QMessageBox.critical(
+                            self,
+                            tr("APP_NAME"),
+                            tr("NO_EXEC_PATH"))
+                    else:
+                        QMessageBox.critical(
+                            self,
+                            tr("APP_NAME"),
+                            tr("EXEC_PATH_INVALID", path=str(exec_path_full)))
+                    return
 
             runner_name = (invocation_data.get("runner") or load_settings()["other"].get("default_runner", "")).strip()
 
@@ -4435,7 +4752,7 @@ class Zordeer(QMainWindow):
                 QMessageBox.warning(self, tr("APP_NAME"), tr("DEFAULT_RUNNER_INDEFINITE"))
                 return
 
-            # Check if UMU launcher is enabled
+            # Check if UMU is enabled
             use_umu = os.environ.get("ZORDEER_DISABLE_UMU") != "1"
             settings = load_settings()
             umu_runtime_update = settings["other"].get("umu_runtime_update", True)
@@ -4648,8 +4965,8 @@ class Zordeer(QMainWindow):
                     env['STEAM_COMPAT_DATA_PATH'] = str(prefix_path)
                     env['STEAM_COMPAT_CLIENT_INSTALL_PATH'] = ""
 
-            # Symlink "pfx" > prefix_path (only for non-UMU)
-            if not use_umu:
+            # Symlink "pfx" > prefix_path (only for non-UMU Proton)
+            if not use_umu and runner_type == "proton":
                 pfx_symlink = prefix_path / "pfx"
                 try:
                     if pfx_symlink.is_symlink():
@@ -4657,27 +4974,33 @@ class Zordeer(QMainWindow):
                     if not pfx_symlink.is_dir():
                         pfx_symlink.symlink_to(".")
                         print(f"[Zordeer]: Symlink created: {pfx_symlink}")
-
-                        users_path = prefix_path / "drive_c" / "users"
-                        users_path.mkdir(parents=True, exist_ok=True)
-                        steamuser = users_path / "steamuser"
-                        unixuser = getpwuid(os.getuid()).pw_name
-                        wineuser = users_path / unixuser
-                        if not wineuser.exists() and not steamuser.exists():
-                            steamuser.mkdir(parents=True)
-                            wineuser.symlink_to("steamuser")
-                        elif wineuser.is_dir() and not steamuser.exists():
-                            steamuser.symlink_to(unixuser)
-                        elif not wineuser.exists() and steamuser.is_dir():
-                            wineuser.symlink_to("steamuser")
-
                 except Exception as e:
                     print(f"[Zordeer]: Error creating symlink for Proton: {e}")
 
+            # Ensure unixuser <-> steamuser symlink when UMU will not handle it
+            users_path = prefix_path / "drive_c" / "users"
+            if not (use_umu and runner_type == "proton"):
+                try:
+                    users_path.mkdir(parents=True, exist_ok=True)
+                    steamuser = users_path / "steamuser"
+                    unixuser = getpwuid(os.getuid()).pw_name
+                    wineuser = users_path / unixuser
+                    if not wineuser.exists() and not steamuser.exists():
+                        steamuser.mkdir(parents=True)
+                        wineuser.symlink_to("steamuser")
+                    elif wineuser.is_dir() and not steamuser.exists():
+                        steamuser.symlink_to(unixuser)
+                    elif not wineuser.exists() and steamuser.is_dir():
+                        wineuser.symlink_to("steamuser")
+                except Exception as e:
+                    print(f"[Zordeer]: Error creating user symlink: {e}")
+
             # Create folders to prevent Wine from creating symlinks
-            target_user = prefix_path / "drive_c" / "users" / "steamuser"
-            for folder in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Templates"]:
-                (target_user / folder).mkdir(parents=True, exist_ok=True)
+            user_folders = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Templates"]
+            for profile in ("steamuser", "Default", "Public"):
+                target_user = users_path / profile
+                for folder in user_folders:
+                    (target_user / folder).mkdir(parents=True, exist_ok=True)
 
             # Language configuration
             language = invocation_data.get('language', '').strip()
@@ -4753,7 +5076,9 @@ class Zordeer(QMainWindow):
             print(f"[Zordeer]: Running command: {debug_command}")
 
             # Define working directory
-            if runner_type == "proton" and re.search(r'/run/user/[^/]+/doc/', str(exec_path_full)):
+            if is_wine_builtin:
+                cwd_path = prefix_path / "drive_c"
+            elif runner_type == "proton" and re.search(r'/run/user/[^/]+/doc/', str(exec_path_full)):
                 cwd_path = exec_path_full.parent.parent
             else:
                 cwd_path = exec_path_full.parent
@@ -4768,6 +5093,14 @@ class Zordeer(QMainWindow):
 
             self.invocation_process.readyReadStandardOutput.connect(self._on_output)
             self.invocation_process.readyReadStandardError.connect(self._on_output)
+
+            self.invocation_log_file = None
+            if os.environ.get("ZORDEER_INVOCATION_LOG") == "1":
+                log_dir = zordeer_dir / "log" / safe_invocation_name
+                log_dir.mkdir(parents=True, exist_ok=True)
+                timestamp = datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
+                log_path = log_dir / f"invocation-log-{safe_invocation_name}-{timestamp}.log"
+                self.invocation_log_file = open(log_path, "w", encoding="utf-8", errors="replace")
 
             self.invocation_process.start(command[0], command[1:])
 
@@ -4822,7 +5155,6 @@ class Zordeer(QMainWindow):
                     QDBusConnection.disconnectFromBus("zordeer_inhibit")
                     self.inhibit_cookie = None
             self.last_wineprefix = env.get("WINEPREFIX")
-            self.last_executable = str(exec_path_full)
             self.setWindowTitle(tr("INVOCATION_STARTED", invocation_name=invocation_name))
 
         except Exception as e:
@@ -4833,6 +5165,9 @@ class Zordeer(QMainWindow):
         if data:
             txt = data.decode('utf-8', errors='replace')
             sys.stdout.write(txt)
+            if getattr(self, "invocation_log_file", None):
+                self.invocation_log_file.write(txt)
+                self.invocation_log_file.flush()
             if 'INFO: Downloading steamrt' in txt:
                 self.setWindowTitle(tr("UMU_TRANSFERRING_RUNTIME"))
             elif 'mtree is OK' in txt:
@@ -4842,6 +5177,9 @@ class Zordeer(QMainWindow):
         if data:
             txt = data.decode('utf-8', errors='replace')
             sys.stderr.write(txt)
+            if getattr(self, "invocation_log_file", None):
+                self.invocation_log_file.write(txt)
+                self.invocation_log_file.flush()
             if 'INFO: Downloading steamrt' in txt:
                 self.setWindowTitle(tr("UMU_TRANSFERRING_RUNTIME"))
             elif 'mtree is OK' in txt:
@@ -4857,7 +5195,7 @@ class Zordeer(QMainWindow):
             return item.text()
         return None
 
-    def add_invocation_to_list(self, invocation_data):
+    def add_invocation_to_list(self, invocation_data, layout_mode, default_icon):
         invocation_name = invocation_data['name']
 
         item = QListWidgetItem()
@@ -4868,38 +5206,30 @@ class Zordeer(QMainWindow):
         font.setBold(True)
         item.setFont(font)
 
-        layout_mode = settings["design"].get("layout_mode", "classic")
-        art_path_to_use = invocation_data.get("art_path")
+        if layout_mode != "list":
+            icon = None
+            art_path_to_use = invocation_data.get("art_path")
 
-        # Art as an icon
-        icon = None
-        if art_path_to_use:
-            art_file = Path(art_path_to_use)
-            if art_file.exists():
-                pixmap = QPixmap(str(art_file))
-                if not pixmap.isNull():
-                    pixmap = pixmap.scaled(
-                        self.invocation_list_widget.iconSize(),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation
-                    )
-                    icon = QIcon()
-                    icon.addPixmap(pixmap, QIcon.Mode.Normal, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Selected, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Active, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Disabled, QIcon.State.Off)
+            if art_path_to_use:
+                art_file = Path(art_path_to_use)
+                if art_file.exists():
+                    target_size = self.invocation_list_widget.iconSize()
+                    reader = QImageReader(str(art_file))
+                    orig_size = reader.size()
+                    if orig_size.isValid():
+                        reader.setScaledSize(orig_size.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio))
+                    img = reader.read()
+                    if not img.isNull():
+                        pixmap = QPixmap.fromImage(img)
+                        icon = QIcon()
+                        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Active, QIcon.Mode.Disabled):
+                            icon.addPixmap(pixmap, mode, QIcon.State.Off)
 
-        if icon is None:
-            icon = QIcon.fromTheme("applications-games")
-            pixmap = icon.pixmap(self.invocation_list_widget.iconSize())
-            icon = QIcon()
-            icon.addPixmap(pixmap, QIcon.Mode.Normal, QIcon.State.Off)
-            icon.addPixmap(pixmap, QIcon.Mode.Selected, QIcon.State.Off)
-            icon.addPixmap(pixmap, QIcon.Mode.Active, QIcon.State.Off)
-            icon.addPixmap(pixmap, QIcon.Mode.Disabled, QIcon.State.Off)
+            if icon is None:
+                icon = default_icon
 
-        if layout_mode != "list" and icon is not None:
-            item.setIcon(icon)
+            if icon is not None:
+                item.setIcon(icon)
 
         self.invocation_list_widget.addItem(item)
         return item
@@ -5089,6 +5419,15 @@ class Zordeer(QMainWindow):
             path = Path(invocation_info.get("prefix_path", ""))
 
         if path and path.exists():
+            try:
+                next(path.iterdir(), None)
+            except PermissionError:
+                QMessageBox.warning(
+                    self,
+                    tr("APP_NAME"),
+                    tr("PERMISSION_DENIED_PATH", path=str(path)))
+                return
+
             QProcess.startDetached("xdg-open", [str(path)])
         else:
             QMessageBox.critical(
@@ -5235,26 +5574,43 @@ class SgdbAutoTransferWorker(QThread):
         else:
             self.finished_transfer.emit(downloads)
 
+
 if __name__ == "__main__":
     # Loads settings
     settings = load_settings()
-    # Uses full saved locale, or LANG defined in the module (which already has 'pt_BR.UTF-8', for example)
-    current_lang = settings["design"].get("language", LANG)
-    LANG = current_lang  # Update the global variable
+    LANG = settings["design"].get("language", LANG)
+
     app = QApplication(sys.argv)
 
     # Load Qt translation
     translator = QTranslator()
-    user_locale = LANG
     translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-
-    if translator.load(f"qt_{user_locale}", translations_path):
+    if translator.load(f"qt_{LANG}", translations_path):
         app.installTranslator(translator)
 
     # The application ID is needed so that Wayland can find the icon.
     app.setDesktopFileName(APP_ID)
 
-    # Helper function to send command to already running instance
+    # Parse CLI command once
+    cli_command = None
+    for flag in ("--start-invocation", "--stop-and-start-invocation"):
+        if flag in sys.argv:
+            idx = sys.argv.index(flag) + 1
+            if idx < len(sys.argv):
+                cli_command = f'{flag} "{sys.argv[idx]}"'
+            break
+    else:
+        for flag in (
+            "--start-random-invocation",
+            "--stop-and-start-random-invocation",
+            "--stop-invocation",
+            "--toggle-window",
+            "--close-zordeer",
+        ):
+            if flag in sys.argv:
+                cli_command = flag
+                break
+
     def send_to_running_instance(message: str) -> bool:
         socket = QLocalSocket()
         socket.connectToServer(APP_ID)
@@ -5265,47 +5621,6 @@ if __name__ == "__main__":
             socket.disconnectFromServer()
             return True
         return False
-
-    # Try sending commands to existing instance
-    if "--start-invocation" in sys.argv:
-        try:
-            idx = sys.argv.index("--start-invocation") + 1
-            invocation_name = sys.argv[idx]
-            if send_to_running_instance(f'--start-invocation "{invocation_name}"'):
-                sys.exit(0)
-        except IndexError:
-            pass
-    elif "--start-random-invocation" in sys.argv:
-        if send_to_running_instance("--start-random-invocation"):
-            sys.exit(0)
-    elif "--stop-invocation" in sys.argv:
-        if send_to_running_instance("--stop-invocation"):
-            sys.exit(0)
-
-    # Server for single instance
-    def handle_new_connection():
-        socket = window.server.nextPendingConnection()
-        if not socket.waitForReadyRead(1000):
-            socket.disconnectFromServer()
-            return
-        data = socket.readAll().data().decode("utf-8").strip()
-
-        if data == "--heartbeat":
-            socket.write(b"alive")
-            socket.flush()
-            socket.waitForBytesWritten(300)
-            socket.disconnectFromServer()
-            return
-
-        if data.startswith("--start-invocation "):
-            invocation_name = data[len("--start-invocation "):].strip('"')
-            QTimer.singleShot(200, partial(window.start_invocation, invocation_name))
-        elif data == "--start-random-invocation":
-            QTimer.singleShot(200, window.start_random_invocation)
-        elif data == "--stop-invocation":
-            QTimer.singleShot(200, window.stop_invocation)
-
-        socket.disconnectFromServer()
 
     def is_instance_alive() -> bool:
         socket = QLocalSocket()
@@ -5321,38 +5636,77 @@ if __name__ == "__main__":
         QLocalServer.removeServer(APP_ID)
         return False
 
-    # If another instance is already running, send the command to it and exit
+    # If another instance is already running, forward command and exit
     if is_instance_alive():
-        if "--start-invocation" in sys.argv:
-            try:
-                idx = sys.argv.index("--start-invocation") + 1
-                invocation_name = sys.argv[idx]
-                send_to_running_instance(f'--start-invocation "{invocation_name}"')
-            except IndexError:
-                pass
-        elif "--start-random-invocation" in sys.argv:
-            send_to_running_instance("--start-random-invocation")
-        elif "--stop-invocation" in sys.argv:
-            send_to_running_instance("--stop-invocation")
+        if cli_command:
+            send_to_running_instance(cli_command)
+        sys.exit(0)
+
+    if cli_command in ("--stop-invocation", "--close-zordeer"):
         sys.exit(0)
 
     window = Zordeer()
+
+    def close_zordeer():
+        window.stop_invocation()
+        window.close()
+
+    def start_invocation_and_select(invocation_name: str):
+        items = window.invocation_list_widget.findItems(invocation_name, Qt.MatchFlag.MatchFixedString)
+        if items:
+            window.invocation_list_widget.setCurrentItem(items[0])
+        window.start_invocation(invocation_name)
+
+    def stop_and_start_invocation(invocation_name: str):
+        window.stop_invocation()
+        start_invocation_and_select(invocation_name)
+
+    def stop_and_start_random_invocation():
+        window.stop_invocation()
+        window.start_random_invocation()
+
+    def run_cli_command(cmd: str, delay_ms: int = 200):
+        actions = {
+            "--start-random-invocation": window.start_random_invocation,
+            "--stop-and-start-random-invocation": stop_and_start_random_invocation,
+            "--stop-invocation": window.stop_invocation,
+            "--toggle-window": window.toggle_window,
+            "--close-zordeer": close_zordeer,
+        }
+        if cmd.startswith("--start-invocation "):
+            invocation_name = cmd[len("--start-invocation "):].strip('"')
+            QTimer.singleShot(delay_ms, partial(start_invocation_and_select, invocation_name))
+        elif cmd.startswith("--stop-and-start-invocation "):
+            invocation_name = cmd[len("--stop-and-start-invocation "):].strip('"')
+            QTimer.singleShot(delay_ms, partial(stop_and_start_invocation, invocation_name))
+        elif cmd in actions:
+            QTimer.singleShot(delay_ms, actions[cmd])
+
+    def handle_new_connection():
+        socket = window.server.nextPendingConnection()
+        if not socket.waitForReadyRead(1000):
+            socket.disconnectFromServer()
+            return
+        data = socket.readAll().data().decode("utf-8").strip()
+
+        if data == "--heartbeat":
+            socket.write(b"alive")
+            socket.flush()
+            socket.waitForBytesWritten(300)
+        elif data:
+            run_cli_command(data, delay_ms=200)
+
+        socket.disconnectFromServer()
 
     window.server_name = APP_ID
     window.server = QLocalServer(window)
     window.server.listen(window.server_name)
     window.server.newConnection.connect(handle_new_connection)
 
-    if "--start-invocation" in sys.argv:
-        try:
-            idx = sys.argv.index("--start-invocation") + 1
-            invocation_name = sys.argv[idx]
-            QTimer.singleShot(500, partial(window.start_invocation, invocation_name))
-        except IndexError:
-            pass
-    elif "--start-random-invocation" in sys.argv:
-        QTimer.singleShot(500, window.start_random_invocation)
-    elif "--stop-invocation" in sys.argv:
-        QTimer.singleShot(500, window.stop_invocation)
+    if cli_command == "--toggle-window":
+        if not window.isVisible():
+            window.toggle_window()
+    elif cli_command:
+        run_cli_command(cli_command, delay_ms=500)
 
     sys.exit(app.exec())

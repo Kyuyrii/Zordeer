@@ -1,0 +1,71 @@
+#!/bin/bash
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") <OPTION>
+
+Options:
+  --rofi       Use Rofi
+  --dmenu      Use dmenu
+  --wofi       Use Wofi
+  --fuzzel     Use Fuzzel
+  --bemenu     Use bemenu
+  --fzf        Use fzf
+  --help       Show this help message
+EOF
+}
+
+case "$1" in
+    --rofi)
+        CMD=(rofi -dmenu -i -p "Zordeer")
+        ;;
+    --dmenu)
+        CMD=(dmenu -i -p "Zordeer:")
+        ;;
+    --wofi)
+        CMD=(wofi --dmenu -i -p "Zordeer")
+        ;;
+    --fuzzel)
+        CMD=(fuzzel --dmenu -p "Zordeer: ")
+        ;;
+    --bemenu)
+        CMD=(bemenu -i -p "Zordeer:")
+        ;;
+    --fzf)
+        CMD=(fzf --prompt="Zordeer > " --reverse)
+        ;;
+    --help)
+        usage
+        exit 0
+        ;;
+    *)
+        usage >&2
+        exit 1
+        ;;
+esac
+
+choice=$( {
+    printf "%s\n" "🪟" "🎲" "⏹️" "❌"
+    zordeer --list-invocations
+} | "${CMD[@]}" )
+
+case "$choice" in
+    "")
+        exit 0
+        ;;
+    "🪟")
+        zordeer --toggle-window
+        ;;
+    "🎲")
+        zordeer --stop-and-start-random-invocation
+        ;;
+    "⏹️")
+        zordeer --stop-invocation
+        ;;
+    "❌")
+        zordeer --close-zordeer
+        ;;
+    *)
+        zordeer --stop-and-start-invocation "$choice"
+        ;;
+esac
