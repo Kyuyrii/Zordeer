@@ -30,6 +30,14 @@
     </p>
   </description>
   <releases>
+    <release version="15.1" date="2026-12-12">
+      <description>
+        <ul>
+          <li>Proton-Wineland added as an option in the runner transfer.</li>
+          <li>In runner transfer, Kron4ek was renamed to Wine-Kron4ek.</li>
+        </ul>
+      </description>
+    </release>
     <release version="15.0" date="2026-12-10">
       <description>
         <ul>

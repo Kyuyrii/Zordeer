@@ -41,7 +41,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.0" + __package_type__
+__version__ = "15.1" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -689,8 +689,9 @@ class TransferWorker(QThread):
                     root = sorted(root_dirs)[0]
                     selected_members = [m for m in members if m.name.startswith(root + '/')]
 
-                # Python 3.14+: safer extraction
-                tf.extractall(path=base_dir, members=selected_members, filter="data")
+                # Python 3.14+: safer extraction.
+                # Proton-Wineland required "tar" instead of "data" because of symlinks that point outside the archive.
+                tf.extractall(path=base_dir, members=selected_members, filter="tar")
 
             os.unlink(temp_file_path)
 
@@ -728,7 +729,7 @@ class RunnerTransferDialog(QDialog):
         # Runner selection layout
         selection_layout = QHBoxLayout()
         self.runner_combo = QComboBox()
-        self.runner_combo.addItems(["Proton-CachyOS", "GE-Proton", "UMU-launcher", "UMU-Proton", "DW-Proton", "Kron4ek"])
+        self.runner_combo.addItems(["Proton-CachyOS", "GE-Proton", "UMU-Proton", "DW-Proton", "Proton-Wineland", "Wine-Kron4ek", "UMU-launcher"])
         selection_layout.addWidget(self.runner_combo)
         main_layout.addLayout(selection_layout)
 
@@ -781,10 +782,11 @@ class RunnerTransferDialog(QDialog):
         self.runner_urls = {
             "Proton-CachyOS": "https://api.github.com/repos/CachyOS/proton-cachyos/releases",
             "GE-Proton": "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases",
-            "UMU-launcher": "https://api.github.com/repos/Open-Wine-Components/umu-launcher/releases",
             "UMU-Proton": "https://api.github.com/repos/Open-Wine-Components/umu-proton/releases",
             "DW-Proton": "https://dawn.wine/api/v1/repos/dawn-winery/dwproton/releases",
-            "Kron4ek": "https://api.github.com/repos/Kron4ek/Wine-Builds/releases",
+            "Proton-Wineland": "https://api.github.com/repos/nanomatters/proton-salkim/releases",
+            "Wine-Kron4ek": "https://api.github.com/repos/Kron4ek/Wine-Builds/releases",
+            "UMU-launcher": "https://api.github.com/repos/Open-Wine-Components/umu-launcher/releases",
         }
 
     def open_runner_repo(self):
@@ -792,10 +794,11 @@ class RunnerTransferDialog(QDialog):
         urls = {
             "Proton-CachyOS": "https://github.com/CachyOS/proton-cachyos",
             "GE-Proton": "https://github.com/GloriousEggroll/proton-ge-custom",
-            "UMU-launcher": "https://github.com/Open-Wine-Components/umu-launcher",
             "UMU-Proton": "https://github.com/Open-Wine-Components/umu-proton",
             "DW-Proton": "https://dawn.wine/dawn-winery/dwproton",
-            "Kron4ek": "https://github.com/Kron4ek/Wine-Builds",
+            "Proton-Wineland": "https://github.com/nanomatters/proton-salkim",
+            "Wine-Kron4ek": "https://github.com/Kron4ek/Wine-Builds",
+            "UMU-launcher": "https://github.com/Open-Wine-Components/umu-launcher",
         }
         url = urls.get(selected_runner)
         if url:
