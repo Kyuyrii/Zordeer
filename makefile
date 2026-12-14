@@ -17,4 +17,4 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/io.github.kyuyrii.zordeer.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.kyuyrii.zordeer.svg
 	rm -f $(DESTDIR)$(PREFIX)/share/metainfo/io.github.kyuyrii.zordeer.metainfo.xml
-	rm -rf $(DESTDIR)$(PREFIX)/share/Zordeer/translation
+	rm -rf $(DESTDIR)$(PREFIX)/share/Zordeer

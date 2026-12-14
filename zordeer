@@ -41,7 +41,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.1" + __package_type__
+__version__ = "16.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -115,31 +115,6 @@ if "--list-invocations" in sys.argv:
         for name in sorted(names, key=str.lower):
             print(name)
     sys.exit(0)
-
-if os.environ.get("XDG_CURRENT_DESKTOP", "").lower() not in ("kde"):
-    add_invocation_icon = "list-add"
-    change_visibility_icon = "view-restore"
-    close_zordeer_icon = "window-close"
-    document_open_folder_icon = "folder-open"
-    document_open_icon = "document-open"
-    edit_invocation_icon = "document-edit"
-    help_about_icon = "help-about"
-    search_icon = "system-search"
-    start_invocation_icon = "media-playback-start"
-    start_random_invocation_icon = "media-playlist-shuffle"
-    stop_invocation_icon = "media-playback-stop"
-else:
-    add_invocation_icon = "list-add-symbolic"
-    change_visibility_icon = "view-restore-symbolic"
-    close_zordeer_icon = "window-close-symbolic"
-    document_open_folder_icon = "folder-open"
-    document_open_icon = "document-open"
-    edit_invocation_icon = "document-edit-symbolic"
-    help_about_icon = "help-about-symbolic"
-    search_icon = "search-symbolic"
-    start_invocation_icon = "media-playback-start-symbolic"
-    start_random_invocation_icon = "media-playlist-shuffle-symbolic"
-    stop_invocation_icon = "media-playback-stop-symbolic"
 
 def dump_toml(data: dict, file_obj) -> None:
     lines = []
@@ -251,7 +226,7 @@ def tr(key, **kwargs):
 # PySide6 Imports
 try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout,
-    QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QProgressBar, QButtonGroup,
+    QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QProgressBar, QButtonGroup,
     QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
     from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop, QProcess, QProcessEnvironment
     from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor, QImageReader
@@ -301,7 +276,6 @@ def create_default_settings() -> dict:
     # Provides default settings for first-time creation.
     return {
         "design": {
-            "qt_style": "indefinite",
             "language": LANG if LANG else "en_US",
             "layout_mode": "classic",
             "art_width_classic": 420,
@@ -309,9 +283,9 @@ def create_default_settings() -> dict:
             "search_bar_visible": False,
         },
         "window": {
-            "isMaximized": "",
-            "isFullScreen": "",
-            "start_minimized": "",
+            "isMaximized": False,
+            "isFullScreen": False,
+            "start_minimized": False,
             "windowSize": [780, 640],
         },
         "shortcut": {
@@ -328,7 +302,6 @@ def create_default_settings() -> dict:
     }
 
 def load_settings() -> dict:
-    # Loads settings, uses indefinite if saved style is unavailable.
     defaults = create_default_settings()
 
     try:
@@ -365,12 +338,6 @@ def load_settings() -> dict:
             if key not in defaults[section]:
                 del data[section][key]
 
-    # Validate qt_style
-    current_style = data["design"]["qt_style"]
-    if current_style != "indefinite" and current_style not in QStyleFactory.keys():
-        data["design"]["qt_style"] = "indefinite"
-        save_settings(data)
-
     # Validate language
     saved_lang = data["design"].get("language", "en_US")
     if saved_lang not in available_translations:
@@ -404,24 +371,11 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("ZORDEER_SETTINGS"))
-        self.setMinimumSize(400, 260)
+        self.setMinimumSize(400, 220)
 
         self.settings = load_settings()
 
         layout = QGridLayout(self)
-
-        # Qt Style Choice
-        style_label = QLabel(tr("QT_STYLE"))
-        self.style_combo = QComboBox()
-        self.style_combo.addItem(tr("INDEFINITE"))
-        self.style_combo.addItems(QStyleFactory.keys())
-        saved_style = self.settings["design"].get("qt_style", "indefinite")
-        if saved_style == "indefinite":
-            self.style_combo.setCurrentText(tr("INDEFINITE"))
-        else:
-            self.style_combo.setCurrentText(saved_style)
-        layout.addWidget(style_label, 0, 0)
-        layout.addWidget(self.style_combo, 0, 1)
 
         # Language Choice
         lang_label = QLabel(tr("LANGUAGE"))
@@ -433,8 +387,8 @@ class SettingsDialog(QDialog):
             self.lang_combo.setCurrentIndex(lang_codes.index(saved_lang))
         else:
             self.lang_combo.setCurrentIndex(0)
-        layout.addWidget(lang_label, 1, 0)
-        layout.addWidget(self.lang_combo, 1, 1)
+        layout.addWidget(lang_label, 0, 0)
+        layout.addWidget(self.lang_combo, 0, 1)
 
         # Visualization Choice
         layout_mode_label = QLabel(tr("LAYOUT_MODE"))
@@ -447,26 +401,30 @@ class SettingsDialog(QDialog):
         saved_layout_mode = self.settings["design"].get("layout_mode", "classic")
         index_map = {"classic": 0, "grid": 1, "list": 2}
         self.layout_mode_combo.setCurrentIndex(index_map.get(saved_layout_mode, 0))
-        layout.addWidget(layout_mode_label, 2, 0)
-        layout.addWidget(self.layout_mode_combo, 2, 1)
+        layout.addWidget(layout_mode_label, 1, 0)
+        layout.addWidget(self.layout_mode_combo, 1, 1)
+
+        defaults_design = create_default_settings()["design"]
 
         # Icon Width for Classic
         classic_width_label = QLabel(tr("ART_WIDTH_CLASSIC"))
         self.classic_width_input = QSpinBox()
         self.classic_width_input.setRange(100, 2000)
-        self.classic_width_input.setValue(self.settings["design"].get("art_width_classic", 420))
+        self.classic_width_input.setKeyboardTracking(False)
+        self.classic_width_input.setValue(self.settings["design"].get("art_width_classic", defaults_design["art_width_classic"]))
         self.classic_width_input.valueChanged.connect(self.save_art_width_classic)
-        layout.addWidget(classic_width_label, 3, 0)
-        layout.addWidget(self.classic_width_input, 3, 1)
+        layout.addWidget(classic_width_label, 2, 0)
+        layout.addWidget(self.classic_width_input, 2, 1)
 
         # Icon Width for Grid
         grid_width_label = QLabel(tr("ART_WIDTH_GRID"))
         self.grid_width_input = QSpinBox()
         self.grid_width_input.setRange(100, 2000)
-        self.grid_width_input.setValue(self.settings["design"].get("art_width_grid", 300))
+        self.grid_width_input.setKeyboardTracking(False)
+        self.grid_width_input.setValue(self.settings["design"].get("art_width_grid", defaults_design["art_width_grid"]))
         self.grid_width_input.valueChanged.connect(self.save_art_width_grid)
-        layout.addWidget(grid_width_label, 4, 0)
-        layout.addWidget(self.grid_width_input, 4, 1)
+        layout.addWidget(grid_width_label, 3, 0)
+        layout.addWidget(self.grid_width_input, 3, 1)
 
         # Default Runner Choice
         runner_label = QLabel(tr("DEFAULT_RUNNER"))
@@ -484,8 +442,8 @@ class SettingsDialog(QDialog):
         else:
             # If you didn't find anything, use a placeholder.
             self.runner_combo.setCurrentText(tr("INDEFINITE"))
-        layout.addWidget(runner_label, 5, 0)
-        layout.addWidget(self.runner_combo, 5, 1)
+        layout.addWidget(runner_label, 4, 0)
+        layout.addWidget(self.runner_combo, 4, 1)
 
         # UMU version Choice
         umu_label = QLabel(tr("UMU_VERSION"))
@@ -503,32 +461,32 @@ class SettingsDialog(QDialog):
         else:
             # If you didn't find anything, use a placeholder.
             self.umu_combo.setCurrentText(tr("INDEFINITE"))
-        layout.addWidget(umu_label, 6, 0)
-        layout.addWidget(self.umu_combo, 6, 1)
+        layout.addWidget(umu_label, 5, 0)
+        layout.addWidget(self.umu_combo, 5, 1)
 
         # SGDB API Key
         api_label = QLabel(tr("SGDB_API_KEY_LABEL"))
         self.api_input = QLineEdit()
         self.api_input.setText(self.settings["other"].get("sgdb_apikey", ""))
-        layout.addWidget(api_label, 7, 0)
-        layout.addWidget(self.api_input, 7, 1)
+        layout.addWidget(api_label, 6, 0)
+        layout.addWidget(self.api_input, 6, 1)
 
         # GitHub Token
         github_token_label = QLabel(tr("GITHUB_TOKEN_LABEL"))
         self.github_token_input = QLineEdit()
         self.github_token_input.setText(self.settings["other"].get("github_token", ""))
-        layout.addWidget(github_token_label, 8, 0)
-        layout.addWidget(self.github_token_input, 8, 1)
+        layout.addWidget(github_token_label, 7, 0)
+        layout.addWidget(self.github_token_input, 7, 1)
 
         # Umu runtime update
         self.umu_runtime_update_checkbox = QCheckBox(tr("UMU_RUNTIME_UPDATE"))
         self.umu_runtime_update_checkbox.setChecked(self.settings["other"].get("umu_runtime_update", True))
-        layout.addWidget(self.umu_runtime_update_checkbox, 9, 0, 1, 2)
+        layout.addWidget(self.umu_runtime_update_checkbox, 8, 0, 1, 2)
 
         # Save button
         save_btn = QPushButton(tr("SAVE_BUTTON"))
         save_btn.clicked.connect(self.save_and_close)
-        layout.addWidget(save_btn, 10, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(save_btn, 9, 1, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.setLayout(layout)
 
@@ -559,13 +517,10 @@ class SettingsDialog(QDialog):
         if unavailable_text in selected_umu:
             selected_umu = selected_umu.replace(unavailable_text, "")
 
-        selected_style = self.style_combo.currentText()
-        if selected_style == tr("INDEFINITE"):
-            self.settings["design"]["qt_style"] = 'indefinite'
-        else:
-            self.settings["design"]["qt_style"] = selected_style
         selected_index = self.lang_combo.currentIndex()
-        self.settings["design"]["language"] = list(available_languages.values())[selected_index]
+        lang_values = list(available_languages.values())
+        if 0 <= selected_index < len(lang_values):
+            self.settings["design"]["language"] = lang_values[selected_index]
         self.settings["design"]["layout_mode"] = ["classic", "grid", "list"][self.layout_mode_combo.currentIndex()]
         if selected_runner == tr("INDEFINITE"):
             self.settings["other"]["default_runner"] = "indefinite"
@@ -581,6 +536,11 @@ class SettingsDialog(QDialog):
         self.settings["other"]["umu_runtime_update"] = self.umu_runtime_update_checkbox.isChecked()
 
         save_settings(self.settings)
+
+        parent = self.parent()
+        if parent and hasattr(parent, "apply_layout_mode"):
+            parent.apply_layout_mode()
+
         self.accept()
 
     def populate_runners_settings(self):
@@ -696,7 +656,10 @@ class TransferWorker(QThread):
             os.unlink(temp_file_path)
 
             final_files = set(base_dir.iterdir())
-            new_entries = list(final_files - initial_files)
+            new_entries = sorted(
+                final_files - initial_files,
+                key=lambda p: (not p.is_dir(), p.name),
+            )
 
             if not new_entries:
                 self.error.emit(tr("NO_FILES_EXTRACTED"))
@@ -846,6 +809,8 @@ class RunnerTransferDialog(QDialog):
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, timeout=30) as response:
                     releases = json.loads(response.read().decode("utf-8"))
+                if not isinstance(releases, list):
+                    raise ValueError(releases.get("message", "Invalid API response") if isinstance(releases, dict) else "Invalid API response")
                 self._releases_cache[runner_type] = releases
 
             # Clear existing items
@@ -894,7 +859,7 @@ class RunnerTransferDialog(QDialog):
 
             self.update_transfer_button_state()
 
-        except (urllib.error.URLError, json.JSONDecodeError, OSError) as e:
+        except (urllib.error.URLError, json.JSONDecodeError, OSError, ValueError) as e:
             QMessageBox.critical(self, tr("APP_NAME"), tr("TRANSFER_ERROR", error=str(e)))
 
     def update_transfer_button_state(self):
@@ -990,7 +955,7 @@ class AddInvocationDialog(QDialog):
         self.exec_path_label = QLabel(tr("EXECUTABLE_PATH"))
         self.exec_path_input = QLineEdit()
         self.exec_button = QPushButton()
-        self.exec_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.exec_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.exec_button.setToolTip(tr("BROWSE_BUTTON"))
         self.exec_button.clicked.connect(self.select_executable)
 
@@ -1002,7 +967,7 @@ class AddInvocationDialog(QDialog):
         self.prefix_path_input = QLineEdit()
         self.prefix_path_input.setPlaceholderText(tr("ANIMARIUM_PREFIX_PLACEHOLDER"))
         self.prefix_button = QPushButton()
-        self.prefix_button.setIcon(QIcon.fromTheme(document_open_folder_icon))
+        self.prefix_button.setIcon(QIcon.fromTheme("folder-open", QIcon.fromTheme("document-open-folder")))
         self.prefix_button.setToolTip(tr("BROWSE_BUTTON"))
         self.prefix_button.clicked.connect(self.select_prefix)
 
@@ -1014,7 +979,7 @@ class AddInvocationDialog(QDialog):
         self.invocation_art_input = QLineEdit()
 
         self.invocation_art_button = QPushButton()
-        self.invocation_art_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.invocation_art_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.invocation_art_button.setToolTip(tr("BROWSE_BUTTON"))
         self.invocation_art_button.clicked.connect(self.select_invocation_art)
 
@@ -1026,7 +991,7 @@ class AddInvocationDialog(QDialog):
         self.invocation_gui_input = QLineEdit()
 
         self.invocation_gui_button = QPushButton()
-        self.invocation_gui_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.invocation_gui_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.invocation_gui_button.setToolTip(tr("BROWSE_BUTTON"))
         self.invocation_gui_button.clicked.connect(self.select_invocation_gui)
 
@@ -1180,12 +1145,16 @@ class AddInvocationDialog(QDialog):
                 self.runner_input.setCurrentIndex(index)
 
     def select_executable(self):
-        # Paths in order of priority
-        drive_c = Path(self.prefix_path_input.text().strip()) / "drive_c"
-        prefix = Path(self.prefix_path_input.text().strip())
+        raw_prefix = self.prefix_path_input.text().strip()
+        prefix = Path(raw_prefix) if raw_prefix else None
+        drive_c = (prefix / "drive_c") if prefix else None
 
         # Choose the first one that exists
-        start_dir = drive_c if drive_c.exists() else prefix if prefix.exists() else zordeer_invocation_dir
+        start_dir = (
+            drive_c if (drive_c and drive_c.exists())
+            else prefix if (prefix and prefix.exists())
+            else zordeer_invocation_dir
+        )
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -1247,7 +1216,7 @@ class AddInvocationDialog(QDialog):
         return {
             "name": self.name_input.text().strip(),
             "runner": selected_runner,
-            "exec_path": self.exec_path_input.text(),
+            "exec_path": self.exec_path_input.text().strip(),
             "prefix_path": prefix_text,
             "art_path": art_path,
             "gui_path": gui_path,
@@ -1256,7 +1225,7 @@ class AddInvocationDialog(QDialog):
             "show_fps": show_fps,
             "fps_hud_type": fps_hud_type,
             "env_vars": env_vars_text,
-            "invocation_args": self.invocation_args_input.text(),
+            "invocation_args": self.invocation_args_input.text().strip(),
         }
 
     def save_and_accept(self):
@@ -1269,13 +1238,6 @@ class AddInvocationDialog(QDialog):
 
         required_fields = ["name"]
         if all(invocation_data.get(field) for field in required_fields):
-            prefix_path = Path(invocation_data["prefix_path"])
-            if not prefix_path.exists():
-                try:
-                    prefix_path.mkdir(parents=True, exist_ok=True)
-                except Exception:
-                    pass
-
             # Normalize name
             safe_invocation_name = invocation_data["name"].replace(" ", "_").lower()
             invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
@@ -1289,15 +1251,19 @@ class AddInvocationDialog(QDialog):
                 return
 
             # Check for duplicate invocation name
-            if (
-                invocation_file_path.exists() and
-                (not self.invocation_data or self.invocation_data.get("name", "").lower() != invocation_data["name"].lower())
-            ):
+            if invocation_file_path.exists() and safe_invocation_name != old_safe_name:
                 QMessageBox.warning(
                     self,
                     tr("APP_NAME"),
                     tr("INVOCATION_ALREADY_EXISTS"))
                 return
+
+            prefix_path = Path(invocation_data["prefix_path"])
+            if not prefix_path.exists():
+                try:
+                    prefix_path.mkdir(parents=True, exist_ok=True)
+                except Exception:
+                    pass
 
             # art_path
             if invocation_data.get("art_path"):
@@ -1335,6 +1301,8 @@ class AddInvocationDialog(QDialog):
                                     invocation_data["art_path"] = str(new_art_path)
                                 except Exception:
                                     invocation_data["art_path"] = str(art_path)
+                else:
+                    invocation_data["art_path"] = ""
             elif self.invocation_data and self.invocation_data.get("art_path"):
                 # User removed the art path - delete old file
                 old_art_path = Path(self.invocation_data['art_path'])
@@ -1381,6 +1349,8 @@ class AddInvocationDialog(QDialog):
                                     invocation_data["gui_path"] = str(new_gui_path)
                                 except Exception:
                                     invocation_data["gui_path"] = str(gui_path)
+                else:
+                    invocation_data["gui_path"] = ""
             elif self.invocation_data and self.invocation_data.get("gui_path"):
                 # User removed the gui path - delete old file
                 old_gui_path = Path(self.invocation_data['gui_path'])
@@ -1479,7 +1449,7 @@ class AddInvocationDialog(QDialog):
                 QMessageBox.critical(
                     self,
                     tr("APP_NAME"),
-                    tr("NAME_INVALID", error=str(e)))
+                    tr("FAILED_UPDATE_TOML", error=str(e)))
                 return  # The old TOML remains intact.
 
             # Remove old TOML only if name changed
@@ -1499,7 +1469,7 @@ class AddInvocationDialog(QDialog):
 
     def delete_invocation(self):
         # Removes the invocation and optionally its data/prefix.
-        invocation_name = self.name_input.text().strip()
+        invocation_name = self.invocation_data.get('name', '').strip()
 
         # Confirmation dialog with checkbox
         msg = QMessageBox(self)
@@ -1519,8 +1489,11 @@ class AddInvocationDialog(QDialog):
         invocation_file = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
         # Load data
-        with open(invocation_file, 'rb') as f:
-            invocation_data = tomllib.load(f)
+        if invocation_file.exists():
+            with open(invocation_file, 'rb') as f:
+                invocation_data = tomllib.load(f)
+        else:
+            invocation_data = self.invocation_data
 
         prefix_path = invocation_data.get('prefix_path')
         prefix_in_use_by_others = []
@@ -1598,7 +1571,8 @@ class AddInvocationDialog(QDialog):
                 delete_data_cb.setChecked(False)
 
         # Remove TOML
-        invocation_file.unlink()
+        if invocation_file.exists():
+            invocation_file.unlink()
 
         # Remove prefix if checkbox is checked
         if delete_data_cb.isChecked():
@@ -1614,7 +1588,7 @@ class AddInvocationDialog(QDialog):
         art = invocation_data.get('art_path')
         if art:
             art_path = Path(art)
-            if art_path.exists() and art_path.is_file():
+            if art_path.exists() and art_path.is_file() and art_path.parent == zordeer_art_dir:
                 try:
                     art_path.unlink()
                 except Exception:
@@ -1624,7 +1598,7 @@ class AddInvocationDialog(QDialog):
         gui = invocation_data.get('gui_path')
         if gui:
             gui_path = Path(gui)
-            if gui_path.exists() and gui_path.is_file():
+            if gui_path.exists() and gui_path.is_file() and gui_path.parent == zordeer_gui_dir:
                 try:
                     gui_path.unlink()
                 except Exception:
@@ -1783,7 +1757,11 @@ class MultipleCreateInvocationsDialog(QDialog):
 
     def remove_selected_item(self):
         selected = self.file_list.currentItem()
-        if selected and hasattr(selected, "path"):
+        if not selected:
+            return
+        if not hasattr(selected, "path") and selected.parent():
+            selected = selected.parent()
+        if hasattr(selected, "path"):
             index = self.file_list.indexOfTopLevelItem(selected)
             self.file_list.takeTopLevelItem(index)
             self.paths.remove(selected.path)
@@ -1812,7 +1790,7 @@ class MultipleCreateInvocationsDialog(QDialog):
         prefix_label = QLabel(tr("PREFIX_PATH"))
         prefix_input = QLineEdit(str(zordeer_invocation_dir / Path(path).stem.replace(" ", "_").lower()))
         prefix_button = QPushButton()
-        prefix_button.setIcon(QIcon.fromTheme(document_open_folder_icon))
+        prefix_button.setIcon(QIcon.fromTheme("folder-open", QIcon.fromTheme("document-open-folder")))
         prefix_button.setToolTip(tr("BROWSE_BUTTON"))
         prefix_layout.addWidget(prefix_label)
         prefix_layout.addWidget(prefix_input)
@@ -1820,9 +1798,12 @@ class MultipleCreateInvocationsDialog(QDialog):
         layout.addLayout(prefix_layout)
 
         def update_prefix_from_name(text):
-            new_text = text.replace(" ", "_").lower()
-            new_path = zordeer_invocation_dir / new_text
-            prefix_input.setText(str(new_path))
+            new_text = text.strip().replace(" ", "_").lower()
+            if new_text:
+                new_path = zordeer_invocation_dir / new_text
+                prefix_input.setText(str(new_path))
+            else:
+                prefix_input.setText("")
 
         name_input.textChanged.connect(update_prefix_from_name)
         prefix_button.clicked.connect(
@@ -1935,22 +1916,25 @@ class MultipleCreateInvocationsDialog(QDialog):
             file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
 
             # Determine prefix
+            manual_prefix = item.prefix_input.text().strip()
+            default_prefix = zordeer_invocation_dir / safe_name
+
             if self.auto_prefix_cb.isChecked():
-                prefix_path = Path(item.path)
+                prefix_path = Path(item.path).parent
                 while prefix_path != prefix_path.parent:
                     if prefix_path.name.lower() == "drive_c":
                         prefix_path = prefix_path.parent
                         break
                     prefix_path = prefix_path.parent
                 else:
-                    # If you can't find 'drive_c', use the manual prefix
-                    prefix_path = Path(item.prefix_input.text())
+                    # If you can't find 'drive_c', use the manual prefix or default
+                    prefix_path = Path(manual_prefix) if manual_prefix else default_prefix
                 prefix_path.mkdir(parents=True, exist_ok=True)
             elif self.animarium_prefix_cb.isChecked():
                 prefix_path = zordeer_invocation_dir / "animarium_prefix"
                 prefix_path.mkdir(parents=True, exist_ok=True)
             else:
-                prefix_path = Path(item.prefix_input.text())
+                prefix_path = Path(manual_prefix) if manual_prefix else default_prefix
                 prefix_path.mkdir(parents=True, exist_ok=True)
 
             # Save TOML
@@ -2189,7 +2173,7 @@ class MultipleRemoveInvocationDialog(QDialog):
             # Remove artwork
             if cb.art_path:
                 art_path = Path(cb.art_path)
-                if art_path.exists() and art_path.is_file():
+                if art_path.exists() and art_path.is_file() and art_path.parent == zordeer_art_dir:
                     try:
                         art_path.unlink()
                     except Exception:
@@ -2198,7 +2182,7 @@ class MultipleRemoveInvocationDialog(QDialog):
             # Remove gui icon
             if cb.gui_path:
                 gui_path = Path(cb.gui_path)
-                if gui_path.exists() and gui_path.is_file():
+                if gui_path.exists() and gui_path.is_file() and gui_path.parent == zordeer_gui_dir:
                     try:
                         gui_path.unlink()
                     except Exception:
@@ -2300,7 +2284,7 @@ class MultipleEditInvocationDialog(QDialog):
         self.exec_label = QLabel(tr("EXECUTABLE_PATH"))
         self.exec_input = QLineEdit(tr("DO_NOT_CHANGE"))
         self.exec_button = QPushButton()
-        self.exec_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.exec_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.exec_button.setToolTip(tr("BROWSE_BUTTON"))
         self.exec_button.clicked.connect(self.select_executable)
         right_layout.addWidget(self.exec_label, row, 0)
@@ -2313,7 +2297,7 @@ class MultipleEditInvocationDialog(QDialog):
         self.prefix_input = QLineEdit(tr("DO_NOT_CHANGE"))
         self.prefix_input.setPlaceholderText(tr("ANIMARIUM_PREFIX_PLACEHOLDER"))
         self.prefix_button = QPushButton()
-        self.prefix_button.setIcon(QIcon.fromTheme(document_open_folder_icon))
+        self.prefix_button.setIcon(QIcon.fromTheme("folder-open", QIcon.fromTheme("document-open-folder")))
         self.prefix_button.setToolTip(tr("BROWSE_BUTTON"))
         self.prefix_button.clicked.connect(self.select_prefix)
         right_layout.addWidget(self.prefix_label, row, 0)
@@ -2325,7 +2309,7 @@ class MultipleEditInvocationDialog(QDialog):
         self.art_label = QLabel(tr("INVOCATION_ART_PATH"))
         self.art_input = QLineEdit(tr("DO_NOT_CHANGE"))
         self.art_button = QPushButton()
-        self.art_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.art_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.art_button.setToolTip(tr("BROWSE_BUTTON"))
         self.art_button.clicked.connect(self.select_invocation_art)
         right_layout.addWidget(self.art_label, row, 0)
@@ -2337,7 +2321,7 @@ class MultipleEditInvocationDialog(QDialog):
         self.gui_label = QLabel(tr("INVOCATION_GUI_PATH"))
         self.gui_input = QLineEdit(tr("DO_NOT_CHANGE"))
         self.gui_button = QPushButton()
-        self.gui_button.setIcon(QIcon.fromTheme(document_open_icon))
+        self.gui_button.setIcon(QIcon.fromTheme("quickopen-file", QIcon.fromTheme("document-open")))
         self.gui_button.setToolTip(tr("BROWSE_BUTTON"))
         self.gui_button.clicked.connect(self.select_invocation_gui)
         right_layout.addWidget(self.gui_label, row, 0)
@@ -2423,7 +2407,7 @@ class MultipleEditInvocationDialog(QDialog):
 
     # Auxiliary functions
 
-    # Select or deselect innovations listed in the Invocation Viewer.
+    # Select or deselect invocations listed in the InvocationInfoViewerDialog.
     def set_checked_state(self, invocation_name, state: bool):
         for checkbox in self.invocation_checkboxes.values():
             try:
@@ -2455,6 +2439,7 @@ class MultipleEditInvocationDialog(QDialog):
         super().keyPressEvent(event)
 
     def add_default_clear(self, line_edit):
+        line_edit.installEventFilter(self)
         original_keyPressEvent = line_edit.keyPressEvent
 
         def new_keyPressEvent(event):
@@ -2638,8 +2623,15 @@ class MultipleEditInvocationDialog(QDialog):
             return
 
         for cb in selected:
-            with open(cb.invocation_file, "rb") as f:
-                data = tomllib.load(f)
+            if not cb.invocation_file.exists():
+                continue
+
+            try:
+                with open(cb.invocation_file, "rb") as f:
+                    data = tomllib.load(f)
+            except Exception as e:
+                QMessageBox.critical(self, tr("APP_NAME"), tr("FAILED_UPDATE_TOML", error=str(e)))
+                return
 
             # Apply fields
             # Runner
@@ -2648,7 +2640,7 @@ class MultipleEditInvocationDialog(QDialog):
                 data["runner"] = "" if runner == tr("PLACEHOLDER_FOR_RUNNER") else runner
 
             # Executable
-            exec_path = self.exec_input.text()
+            exec_path = self.exec_input.text().strip()
             if exec_path != tr("DO_NOT_CHANGE"):
                 data["exec_path"] = exec_path
 
@@ -2670,7 +2662,7 @@ class MultipleEditInvocationDialog(QDialog):
                     # Remove previous file if it exists.
                     if data.get("art_path"):
                         old_art_path = Path(data["art_path"])
-                        if old_art_path.exists() and old_art_path.is_file():
+                        if old_art_path.exists() and old_art_path.is_file() and old_art_path.parent == zordeer_art_dir:
                             try:
                                 old_art_path.unlink()
                             except Exception:
@@ -2679,22 +2671,32 @@ class MultipleEditInvocationDialog(QDialog):
                 else:
                     art_path = Path(art_input_text)
                     if art_path.exists() and art_path.is_file():
-                        # Remove previous file if it exists.
+                        ext = art_path.suffix.lower()
+                        new_art_path = zordeer_art_dir / f"{data['name'].replace(' ', '_').lower()}{ext}"
+
+                        # Remove previous file if it exists and is different from source/destination.
                         if data.get("art_path"):
                             old_art_path = Path(data["art_path"])
-                            if old_art_path.exists() and old_art_path.is_file():
+                            if (
+                                old_art_path != art_path
+                                and old_art_path != new_art_path
+                                and old_art_path.exists()
+                                and old_art_path.is_file()
+                                and old_art_path.parent == zordeer_art_dir
+                            ):
                                 try:
                                     old_art_path.unlink()
                                 except Exception:
                                     pass
 
-                        ext = art_path.suffix.lower()
-                        new_art_path = zordeer_art_dir / f"{data['name'].replace(' ', '_').lower()}{ext}"
-                        try:
-                            shutil.copyfile(art_path, new_art_path)
+                        if art_path != new_art_path:
+                            try:
+                                shutil.copyfile(art_path, new_art_path)
+                                data["art_path"] = str(new_art_path)
+                            except Exception:
+                                data["art_path"] = ""
+                        else:
                             data["art_path"] = str(new_art_path)
-                        except Exception:
-                            data["art_path"] = ""
 
             # Gui
             gui_input_text = self.gui_input.text().strip()
@@ -2703,7 +2705,7 @@ class MultipleEditInvocationDialog(QDialog):
                     # Remove previous file if it exists.
                     if data.get("gui_path"):
                         old_gui_path = Path(data["gui_path"])
-                        if old_gui_path.exists() and old_gui_path.is_file():
+                        if old_gui_path.exists() and old_gui_path.is_file() and old_gui_path.parent == zordeer_gui_dir:
                             try:
                                 old_gui_path.unlink()
                             except Exception:
@@ -2712,22 +2714,32 @@ class MultipleEditInvocationDialog(QDialog):
                 else:
                     gui_path = Path(gui_input_text)
                     if gui_path.exists() and gui_path.is_file():
-                        # Remove GUI antiga se existir
+                        ext = gui_path.suffix.lower()
+                        new_gui_path = zordeer_gui_dir / f"{data['name'].replace(' ', '_').lower()}{ext}"
+
+                        # Remove old GUI if it exists and is different from source/destination.
                         if data.get("gui_path"):
                             old_gui_path = Path(data["gui_path"])
-                            if old_gui_path.exists() and old_gui_path.is_file():
+                            if (
+                                old_gui_path != gui_path
+                                and old_gui_path != new_gui_path
+                                and old_gui_path.exists()
+                                and old_gui_path.is_file()
+                                and old_gui_path.parent == zordeer_gui_dir
+                            ):
                                 try:
                                     old_gui_path.unlink()
                                 except Exception:
                                     pass
 
-                        ext = gui_path.suffix.lower()
-                        new_gui_path = zordeer_gui_dir / f"{data['name'].replace(' ', '_').lower()}{ext}"
-                        try:
-                            shutil.copyfile(gui_path, new_gui_path)
+                        if gui_path != new_gui_path:
+                            try:
+                                shutil.copyfile(gui_path, new_gui_path)
+                                data["gui_path"] = str(new_gui_path)
+                            except Exception:
+                                data["gui_path"] = ""
+                        else:
                             data["gui_path"] = str(new_gui_path)
-                        except Exception:
-                            data["gui_path"] = ""
 
             # Language
             lang = self.lang_combo.currentText()
@@ -2760,8 +2772,12 @@ class MultipleEditInvocationDialog(QDialog):
                 data["invocation_args"] = args.strip()
 
             # Save TOML
-            with open(cb.invocation_file, "w", encoding="utf-8") as f:
-                dump_toml(data, f)
+            try:
+                with open(cb.invocation_file, "w", encoding="utf-8") as f:
+                    dump_toml(data, f)
+            except Exception as e:
+                QMessageBox.critical(self, tr("APP_NAME"), tr("FAILED_UPDATE_TOML", error=str(e)))
+                return
 
         self.update_runner_filter()
         self.update_invocation_list(self.search_input.text())
@@ -2975,13 +2991,14 @@ class InvocationInfoViewerDialog(QDialog):
             if match and first_visible is None:
                 first_visible = rb
 
-        if first_visible:
+        checked = self.button_group.checkedButton()
+        if checked and not checked.isHidden():
+            filename = checked.property("invocation_filename")
+            self.show_invocation_info_from_file(filename)
+        elif first_visible:
             first_visible.setChecked(True)
-
-            checked = self.button_group.checkedButton()
-            if checked:
-                filename = checked.property("invocation_filename")
-                self.show_invocation_info_from_file(filename)
+            filename = first_visible.property("invocation_filename")
+            self.show_invocation_info_from_file(filename)
         else:
             self.text_box.clear()
 
@@ -3058,6 +3075,8 @@ class InvocationInfoViewerDialog(QDialog):
     def reload_current_selection(self):
         search_text = self.search_box.text().strip()
         search_mode = self.search_mode_combo.currentText()
+        checked = self.button_group.checkedButton()
+        selected_filename = checked.property("invocation_filename") if checked else None
 
         # Reload all invocation files
         self.invocations = self.load_invocations()
@@ -3081,6 +3100,12 @@ class InvocationInfoViewerDialog(QDialog):
         if search_text:
             self.search_mode_combo.setCurrentText(search_mode)
             self.filter_invocations(search_text)
+        elif selected_filename:
+            for rb in self.radio_buttons:
+                if rb.property("invocation_filename") == selected_filename:
+                    rb.setChecked(True)
+                    self.show_invocation_info_from_file(selected_filename)
+                    break
 
 class RunInPrefix(QDialog):
     def __init__(self, parent, invocation_name):
@@ -3303,23 +3328,32 @@ class RunInPrefix(QDialog):
             folder_path = Path(folder)
             supported_extensions = {'.exe', '.msi', '.iso'}
 
-            for file_path in folder_path.iterdir():
-                if file_path.is_file():
-                    # Check if file has a supported extension
-                    if file_path.suffix.lower() in supported_extensions:
+            try:
+                for file_path in sorted(folder_path.iterdir()):
+                    if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
                         item = QTreeWidgetItem([file_path.name])
                         item.setData(0, Qt.ItemDataRole.UserRole, str(file_path))
                         self.exe_list.addTopLevelItem(item)
+            except PermissionError:
+                pass
 
     def start_execution(self):
         if self.exe_list.topLevelItemCount() == 0:
             QMessageBox.warning(self, tr("APP_NAME"), tr("NO_EXECUTABLE_SELECTED"))
             return
 
-        self.set_execution_locked(True)
+        if not self.real_toml_path.exists():
+            QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+            return
 
-        with open(self.real_toml_path, "rb") as f:
-            self._original_toml = tomllib.load(f)
+        try:
+            with open(self.real_toml_path, "rb") as f:
+                self._original_toml = tomllib.load(f)
+        except Exception as e:
+            QMessageBox.critical(self, tr("APP_NAME"), tr("INVOCATION_START_ERROR", error=str(e)))
+            return
+
+        self.set_execution_locked(True)
 
         # Build queue
         self.exe_queue = [self.exe_list.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) for i in range(self.exe_list.topLevelItemCount())]
@@ -3395,6 +3429,7 @@ class RunInPrefix(QDialog):
             with open(self.temp_toml_path, "w", encoding="utf-8") as f:
                 dump_toml(mod, f)
         except Exception as e:
+            self.set_execution_locked(False)
             QMessageBox.critical(self, tr("APP_NAME"), tr("FAILED_UPDATE_TOML", error=e))
             return
 
@@ -3553,7 +3588,7 @@ class ShortcutManager(QDialog):
         buttons_layout.addWidget(self.locations_btn)
 
         self.paths_info_button = QPushButton()
-        self.paths_info_button.setIcon(QIcon.fromTheme(help_about_icon))
+        self.paths_info_button.setIcon(QIcon.fromTheme("help-about", QIcon.fromTheme("dialog-information")))
         self.paths_info_button.clicked.connect(self.show_paths_info)
         buttons_layout.addWidget(self.paths_info_button)
 
@@ -3599,14 +3634,16 @@ class ShortcutManager(QDialog):
         self.checkbox_widgets[view_name].clear()
 
         # Get folder path for this view
-        if view_name == "desktop":
-            folder_path = Path(self.desktop_dir_input.text())
-        else:
-            folder_path = Path(self.applications_dir_input.text())
+        raw_path = (
+            self.desktop_dir_input.text().strip()
+            if view_name == "desktop"
+            else self.applications_dir_input.text().strip()
+        )
+        folder_path = Path(raw_path) if raw_path else None
 
         # Find existing .desktop files on disk
         existing_desktops = set()
-        if folder_path.exists():
+        if folder_path and folder_path.exists():
             safe_to_display = {data["safe_invocation_name"]: name
                                for name, data in self.invocations.items()
                                if "safe_invocation_name" in data}
@@ -3631,27 +3668,15 @@ class ShortcutManager(QDialog):
         for invocation in sorted(self.invocations.keys()):
             cb = QCheckBox(invocation)
             cb.setChecked(invocation in existing_desktops)
+            layout.addWidget(cb)
             self.checkbox_widgets[view_name][invocation] = cb
 
+        layout.addStretch()
+
     def apply_search_to_tab(self, view_name: str, search_text: str):
-        layout = self.scroll_layouts[view_name]
-
-        # Clear layout
-        while layout.count():
-            item = layout.takeAt(0)
-            if item.widget():
-                item.widget().setParent(None)
-
-        # Add matching checkboxes
         text_lower = search_text.lower()
         for name, cb in self.checkbox_widgets[view_name].items():
-            if text_lower in name.lower():
-                layout.addWidget(cb)
-                cb.show()
-            else:
-                cb.hide()
-
-        layout.addStretch()
+            cb.setVisible(text_lower in name.lower())
 
     def on_search_changed(self, text: str):
         self.apply_search_to_tab("desktop", text)
@@ -3660,12 +3685,14 @@ class ShortcutManager(QDialog):
     def select_all_checkboxes(self):
         current_view = "desktop" if self.tab_widget.currentIndex() == 0 else "menu"
         for cb in self.checkbox_widgets[current_view].values():
-            cb.setChecked(True)
+            if not cb.isHidden():
+                cb.setChecked(True)
 
     def deselect_all_checkboxes(self):
         current_view = "desktop" if self.tab_widget.currentIndex() == 0 else "menu"
         for cb in self.checkbox_widgets[current_view].values():
-            cb.setChecked(False)
+            if not cb.isHidden():
+                cb.setChecked(False)
 
     def show_paths_info(self):
         QMessageBox.information(
@@ -3807,8 +3834,25 @@ class ShortcutManager(QDialog):
                     print(f"[Zordeer]: Error removing {f}: {e}")
 
     def update_and_apply(self):
-        desktop_dir = Path(self.desktop_dir_input.text().strip())
-        applications_dir = Path(self.applications_dir_input.text().strip())
+        raw_desktop = self.desktop_dir_input.text().strip()
+        raw_applications = self.applications_dir_input.text().strip()
+
+        if not raw_desktop:
+            QMessageBox.warning(
+                self,
+                tr("APP_NAME"),
+                tr("PERMISSION_DENIED_PATH", path=""))
+            return
+
+        if not raw_applications:
+            QMessageBox.warning(
+                self,
+                tr("APP_NAME"),
+                tr("PERMISSION_DENIED_PATH", path=""))
+            return
+
+        desktop_dir = Path(raw_desktop)
+        applications_dir = Path(raw_applications)
 
         # Create desktop directory if it doesn't exist and test write access
         try:
@@ -3842,12 +3886,14 @@ class ShortcutManager(QDialog):
                 tr("PERMISSION_DENIED_PATH", path=applications_dir))
             return
 
-        old_desktop_dir = Path(self.shortcut_manager_info.get("desktop_dir", ""))
-        old_applications_dir = Path(self.shortcut_manager_info.get("applications_dir", ""))
+        old_desktop_raw = self.shortcut_manager_info.get("desktop_dir", "").strip()
+        old_applications_raw = self.shortcut_manager_info.get("applications_dir", "").strip()
 
         # Remove old desktop files from previous locations
-        self.remove_all_zordeer_desktops(old_desktop_dir)
-        self.remove_all_zordeer_desktops(old_applications_dir)
+        if old_desktop_raw:
+            self.remove_all_zordeer_desktops(Path(old_desktop_raw))
+        if old_applications_raw:
+            self.remove_all_zordeer_desktops(Path(old_applications_raw))
 
         # Update info with new paths
         self.shortcut_manager_info["desktop_dir"] = str(desktop_dir)
@@ -3903,14 +3949,22 @@ class ShortcutManager(QDialog):
         if not gui_path or not Path(gui_path).exists():
             gui_path = "applications-games"
 
-        wm_class = os.path.basename(exec_path).lower() if exec_path else ""
+        wm_class = (
+            os.path.basename(exec_path).lower()
+            if exec_path and exec_path.lower().endswith((".exe", ".msi"))
+            else ""
+        )
 
         content_lines = [
             "[Desktop Entry]",
             f"Name={name}",
             f"Exec={current_zordeer}",
             f"Icon={gui_path}",
-            f"StartupWMClass={wm_class}",
+        ]
+        if wm_class:
+            content_lines.append(f"StartupWMClass={wm_class}")
+
+        content_lines.extend([
             "Categories=Game;",
             "Keywords=gaming;invocation;",
             "Type=Application",
@@ -3918,7 +3972,7 @@ class ShortcutManager(QDialog):
             "Terminal=false",
             f"Comment={tr('SHORTCUT_COMMENT', name=name)}",
             f"GenericName={tr('GENERIC_NAME_DOT_DESKTOP')}",
-        ]
+        ])
 
         try:
             with open(desktop_file, "w", encoding="utf-8") as f:
@@ -3932,7 +3986,6 @@ class Zordeer(QMainWindow):
         super().__init__()
         settings = load_settings()
         start_minimized = settings["window"].get("start_minimized", False)
-        wanted = settings["design"].get("qt_style")
 
         size = settings["window"].get("windowSize")
         if size and isinstance(size, list) and len(size) == 2:
@@ -3940,9 +3993,6 @@ class Zordeer(QMainWindow):
         else:
             self.resize(780, 640)
 
-        # Only set if style exists on this system
-        if wanted and wanted != "indefinite" and wanted in QStyleFactory.keys():
-            QApplication.setStyle(wanted)
         self.setWindowTitle(tr("APP_NAME"))
         self.setMinimumSize(300, 160)
         self.setAcceptDrops(True)
@@ -4051,27 +4101,27 @@ class Zordeer(QMainWindow):
         # Size of icons
         self.toolbar.setIconSize(QSize(32, 32))
 
-        self.run_action = QAction(QIcon.fromTheme(start_invocation_icon), tr("START_INVOCATION"), self)
+        self.run_action = QAction(QIcon.fromTheme("media-playback-start"), tr("START_INVOCATION"), self)
         self.run_action.triggered.connect(self.start_selected_invocation)
         self.toolbar.addAction(self.run_action)
 
-        self.stop_invocation_action = QAction(QIcon.fromTheme(stop_invocation_icon), tr("STOP_INVOCATION"), self)
+        self.stop_invocation_action = QAction(QIcon.fromTheme("media-playback-stop"), tr("STOP_INVOCATION"), self)
         self.stop_invocation_action.triggered.connect(self.stop_invocation)
         self.toolbar.addAction(self.stop_invocation_action)
 
-        self.start_random_invocation_action = QAction(QIcon.fromTheme(start_random_invocation_icon), tr("START_RANDOM_INVOCATION"), self)
+        self.start_random_invocation_action = QAction(QIcon.fromTheme("media-playlist-shuffle"), tr("START_RANDOM_INVOCATION"), self)
         self.start_random_invocation_action.triggered.connect(self.start_random_invocation)
         self.toolbar.addAction(self.start_random_invocation_action)
 
-        self.add_invocation_action = QAction(QIcon.fromTheme(add_invocation_icon), tr("CREATE_INVOCATION"), self)
+        self.add_invocation_action = QAction(QIcon.fromTheme("list-add"), tr("CREATE_INVOCATION"), self)
         self.add_invocation_action.triggered.connect(self.add_invocation)
         self.toolbar.addAction(self.add_invocation_action)
 
-        self.edit_invocation_action = QAction(QIcon.fromTheme(edit_invocation_icon), tr("MODIFY_INVOCATION"), self)
+        self.edit_invocation_action = QAction(QIcon.fromTheme("document-edit", QIcon.fromTheme("accessories-text-editor")), tr("MODIFY_INVOCATION"), self)
         self.edit_invocation_action.triggered.connect(self.edit_invocation)
         self.toolbar.addAction(self.edit_invocation_action)
 
-        self.search_action = QAction(QIcon.fromTheme(search_icon), tr("SEARCH"), self)
+        self.search_action = QAction(QIcon.fromTheme("system-search"), tr("SEARCH"), self)
         self.search_action.triggered.connect(self.toggle_search_bar)
         self.toolbar.addAction(self.search_action)
 
@@ -4086,31 +4136,7 @@ class Zordeer(QMainWindow):
         self._last_selected_items = []
         self.invocation_list_widget.itemSelectionChanged.connect(self.ensure_selection)
 
-        layout_mode = settings["design"].get("layout_mode", "classic")
-
-        art_width_classic = settings["design"].get("art_width_classic", 420)
-        art_width_grid = settings["design"].get("art_width_grid", 300)
-
-        if layout_mode == "list":
-            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.ListMode)
-            self.invocation_list_widget.setMovement(QListWidget.Movement.Static)
-            self.invocation_list_widget.setResizeMode(QListWidget.ResizeMode.Adjust)
-        elif layout_mode == "grid":
-            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.IconMode)
-            self.invocation_list_widget.setFlow(QListView.Flow.LeftToRight)
-            self.invocation_list_widget.setResizeMode(QListWidget.ResizeMode.Adjust)
-            art_height = int(art_width_grid * (620 / 1920))
-            grid_width = art_width_grid + 5
-            grid_height = art_height + 30
-            self.invocation_list_widget.setIconSize(QSize(art_width_grid, art_height))
-            self.invocation_list_widget.setGridSize(QSize(grid_width, grid_height))
-            self.invocation_list_widget.setMovement(QListWidget.Movement.Static)
-        elif layout_mode == "classic":
-            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.ListMode)
-            self.invocation_list_widget.setMovement(QListWidget.Movement.Static)
-            self.invocation_list_widget.setResizeMode(QListWidget.ResizeMode.Adjust)
-            art_height = int(art_width_classic * (620 / 1920))
-            self.invocation_list_widget.setIconSize(QSize(art_width_classic, art_height))
+        self.apply_layout_mode(reload=False)
 
         self.main_layout.addWidget(self.invocation_list_widget)
 
@@ -4147,13 +4173,13 @@ class Zordeer(QMainWindow):
 
         # Show/Hide Window
         self.change_visibility = QAction(tr("CHANGE_VISIBILITY"), self)
-        self.change_visibility.setIcon(QIcon.fromTheme(change_visibility_icon))
+        self.change_visibility.setIcon(QIcon.fromTheme("view-restore"))
         self.change_visibility.triggered.connect(self.toggle_window)
         tray_menu.addAction(self.change_visibility)
 
         # Quit
         close_zordeer = QAction(tr("CLOSE_ZORDEER"), self)
-        close_zordeer.setIcon(QIcon.fromTheme(close_zordeer_icon))
+        close_zordeer.setIcon(QIcon.fromTheme("window-close"))
         close_zordeer.triggered.connect(self.close)
         tray_menu.addAction(close_zordeer)
 
@@ -4173,14 +4199,47 @@ class Zordeer(QMainWindow):
 
         self.inhibit_cookie = None
 
+    def apply_layout_mode(self, reload=True):
+        settings = load_settings()
+        defaults_design = create_default_settings()["design"]
+        layout_mode = settings["design"].get("layout_mode", defaults_design["layout_mode"])
+
+        art_width_classic = settings["design"].get("art_width_classic", defaults_design["art_width_classic"])
+        art_width_grid = settings["design"].get("art_width_grid", defaults_design["art_width_grid"])
+
+        self.invocation_list_widget.setGridSize(QSize())
+        self.invocation_list_widget.setMovement(QListWidget.Movement.Static)
+        self.invocation_list_widget.setResizeMode(QListWidget.ResizeMode.Adjust)
+
+        if layout_mode == "list":
+            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.ListMode)
+            self.invocation_list_widget.setFlow(QListView.Flow.TopToBottom)
+        elif layout_mode == "grid":
+            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.IconMode)
+            self.invocation_list_widget.setFlow(QListView.Flow.LeftToRight)
+            art_height = int(art_width_grid * (620 / 1920))
+            grid_width = art_width_grid + 5
+            grid_height = art_height + 30
+            self.invocation_list_widget.setIconSize(QSize(art_width_grid, art_height))
+            self.invocation_list_widget.setGridSize(QSize(grid_width, grid_height))
+        elif layout_mode == "classic":
+            self.invocation_list_widget.setViewMode(QListWidget.ViewMode.ListMode)
+            self.invocation_list_widget.setFlow(QListView.Flow.TopToBottom)
+            art_height = int(art_width_classic * (620 / 1920))
+            self.invocation_list_widget.setIconSize(QSize(art_width_classic, art_height))
+
+        if reload and self.isVisible():
+            self.load_invocations()
+
     def update_art_size(self):
         settings = load_settings()
+        defaults_design = create_default_settings()["design"]
 
-        width = settings["design"].get("art_width_classic", 420)
+        width = settings["design"].get("art_width_classic", defaults_design["art_width_classic"])
         height = int(width * (620 / 1920))
 
         if settings["design"].get("layout_mode") == "grid":
-            width = settings["design"].get("art_width_grid", 246)
+            width = settings["design"].get("art_width_grid", defaults_design["art_width_grid"])
             height = int(width * (620 / 1920))
             self.invocation_list_widget.setGridSize(QSize(width + 5, height + 30))
 
@@ -4200,8 +4259,15 @@ class Zordeer(QMainWindow):
     def ensure_selection(self):
         selected_items = self.invocation_list_widget.selectedItems()
         if not selected_items and self._last_selected_items:
+            valid_items = []
             for item in self._last_selected_items:
-                item.setSelected(True)
+                try:
+                    if self.invocation_list_widget.row(item) != -1:
+                        item.setSelected(True)
+                        valid_items.append(item)
+                except RuntimeError:
+                    pass
+            self._last_selected_items = valid_items
         else:
             self._last_selected_items = selected_items.copy()
 
@@ -4221,8 +4287,16 @@ class Zordeer(QMainWindow):
             self.start_invocation(data.get("name", chosen_file.stem))
             return
 
-        idx = random.randint(0, self.invocation_list_widget.count() - 1)
-        item = self.invocation_list_widget.item(idx)
+        visible_items = [
+            self.invocation_list_widget.item(i)
+            for i in range(self.invocation_list_widget.count())
+            if not self.invocation_list_widget.item(i).isHidden()
+        ]
+        if not visible_items:
+            QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+            return
+
+        item = random.choice(visible_items)
         self.invocation_list_widget.setCurrentItem(item)
         invocation_name = item.text()
         self.start_invocation(invocation_name)
@@ -4243,6 +4317,11 @@ class Zordeer(QMainWindow):
             self.activateWindow()
 
     def closeEvent(self, event):
+        worker = getattr(self, "sgdb_worker", None)
+        if worker and worker.isRunning():
+            worker.cancel()
+            worker.wait(3000)
+
         settings = load_settings()
         settings["design"]["search_bar_visible"] = not self.search_bar.isHidden()
         settings["window"]["windowSize"] = [self.size().width(), self.size().height()]
@@ -4375,27 +4454,44 @@ class Zordeer(QMainWindow):
                 cookie_str = str(self.inhibit_cookie)
                 if cookie_str.startswith("/") and cookie_str != "None":
                     try:
-                        request = DBusAddress(
-                            cookie_str,
-                            bus_name="org.freedesktop.portal.Desktop",
-                            interface="org.freedesktop.portal.Request",
-                        )
-                        msg = new_method_call(request, "Close")
-                        self.bus.send_and_get_reply(msg)
+                        if getattr(self, "bus", None):
+                            request = DBusAddress(
+                                cookie_str,
+                                bus_name="org.freedesktop.portal.Desktop",
+                                interface="org.freedesktop.portal.Request",
+                            )
+                            msg = new_method_call(request, "Close")
+                            self.bus.send_and_get_reply(msg)
                     except Exception as e:
                         print(f"[Zordeer]: Failed to close inhibit request: {e}")
                     finally:
                         if getattr(self, "bus", None):
-                            self.bus.close()
+                            try:
+                                self.bus.close()
+                            except Exception:
+                                pass
                             self.bus = None
                 else:
                     print(f"[Zordeer]: Invalid inhibit cookie (not a valid object path): {cookie_str}")
-            elif isinstance(self.inhibit_cookie, int):
+            else:
                 QDBusConnection.disconnectFromBus("zordeer_inhibit")
             self.inhibit_cookie = None
         self.setWindowTitle(tr("APP_NAME"))
 
-        # Ask Wine to close the game
+        if self.invocation_process is not None:
+            try:
+                self.invocation_process.readyReadStandardOutput.disconnect(self._on_output)
+                self.invocation_process.readyReadStandardError.disconnect(self._on_output)
+            except Exception:
+                pass
+            if self.invocation_process.state() != QProcess.ProcessState.NotRunning:
+                self.invocation_process.terminate()
+                if not self.invocation_process.waitForFinished(3000):
+                    self.invocation_process.kill()
+                    self.invocation_process.waitForFinished(1000)
+            self.invocation_process = None
+
+        # Ask Wine to close any remaining background processes in the prefix
         wineserver_path = getattr(self, "last_wineserver_path", None)
         wineprefix = getattr(self, "last_wineprefix", None)
 
@@ -4411,16 +4507,11 @@ class Zordeer(QMainWindow):
             except Exception as e:
                 print(f'[Zordeer]: Running command failed: WINEPREFIX="{wineprefix}" "{wineserver_path}" -k ({e})')
 
-        if self.invocation_process is not None:
-            if self.invocation_process.state() != QProcess.ProcessState.NotRunning:
-                self.invocation_process.terminate()
-                if not self.invocation_process.waitForFinished(3000):
-                    self.invocation_process.kill()
-                    self.invocation_process.waitForFinished(1000)
-            self.invocation_process = None
-
         if getattr(self, "invocation_log_file", None):
-            self.invocation_log_file.close()
+            try:
+                self.invocation_log_file.close()
+            except Exception:
+                pass
             self.invocation_log_file = None
 
         # Clear internal references
@@ -4438,79 +4529,51 @@ class Zordeer(QMainWindow):
                     iso_info = tomllib.load(f)
 
                 loop_device = iso_info.get("loop_device")
+                loop_object_path = iso_info.get("loop_object_path") or (
+                    f"/org/freedesktop/UDisks2/block_devices/{Path(loop_device).name}" if loop_device else None
+                )
                 if loop_device:
-                    if os.environ.get("SNAP") or os.environ.get("container") == "flatpak":
-                        try:
-                            bus = QDBusConnection.systemBus()
+                    try:
+                        bus = QDBusConnection.systemBus()
 
-                            # Find the loop device object by its device node
-                            udisks_obj = QDBusInterface("org.freedesktop.UDisks2",
-                                                        "/org/freedesktop/UDisks2",
-                                                        "org.freedesktop.DBus.ObjectManager", bus)
-                            objects_reply = udisks_obj.call("GetManagedObjects")
+                        if loop_object_path:
+                            # Unmount
+                            try:
+                                filesystem = QDBusInterface(
+                                    "org.freedesktop.UDisks2",
+                                    str(loop_object_path),
+                                    "org.freedesktop.UDisks2.Filesystem",
+                                    bus,
+                                )
+                                unmount_reply = filesystem.call("Unmount", {})
 
-                            if objects_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                raise RuntimeError(objects_reply.errorMessage())
+                                if unmount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
+                                    raise RuntimeError(unmount_reply.errorMessage())
 
-                            objects = objects_reply.arguments()[0]
+                                print(f"[Zordeer]: ISO unmounted and loop device released: {loop_device}")
+                            except Exception as e:
+                                print(f"[Zordeer]: Failed to unmount ISO on device {loop_device}:<br>{e}")
 
-                            loop_object_path = None
-                            for path, interfaces in objects.items():
-                                if "org.freedesktop.UDisks2.Block" in interfaces:
-                                    block_props = interfaces.get("org.freedesktop.UDisks2.Block", {})
-                                    if "Device" in block_props:
-                                        device_node = str(block_props["Device"]).rstrip('\x00')
-                                        if device_node == loop_device:
-                                            loop_object_path = path
-                                            break
+                            # Delete loop device (strip partition suffix if any, e.g. loop0p1 -> loop0)
+                            base_loop_path = re.sub(r"(loop\d+)p\d+$", r"\1", str(loop_object_path))
+                            try:
+                                loop_iface = QDBusInterface(
+                                    "org.freedesktop.UDisks2",
+                                    base_loop_path,
+                                    "org.freedesktop.UDisks2.Loop",
+                                    bus,
+                                )
+                                delete_reply = loop_iface.call("Delete", {})
 
-                            if loop_object_path:
-                                # Unmount
-                                try:
-                                    filesystem = QDBusInterface("org.freedesktop.UDisks2",
-                                                                str(loop_object_path),
-                                                                "org.freedesktop.UDisks2.Filesystem", bus)
-                                    unmount_reply = filesystem.call("Unmount", {})
-
-                                    if unmount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                        raise RuntimeError(unmount_reply.errorMessage())
-
-                                    print(f"[Zordeer]: ISO unmounted and loop device released: {loop_device}")
-                                except Exception as e:
-                                    print(f"[Zordeer]: Failed to unmount ISO on device {loop_device}:<br>{e}")
-
-                                # Delete loop device
-                                try:
-                                    loop_iface = QDBusInterface("org.freedesktop.UDisks2",
-                                                                str(loop_object_path),
-                                                                "org.freedesktop.UDisks2.Loop", bus)
-                                    delete_reply = loop_iface.call("Delete", {})
-
-                                    if delete_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                        raise RuntimeError(delete_reply.errorMessage())
-                                except Exception as e:
-                                    print(f"[Zordeer]: Failed to delete loop device {loop_device}:<br>{e}")
-                            else:
-                                print(f"[Zordeer]: Failed to unmount ISO on device {loop_device}:<br>Loop device not found")
-
-                        except Exception as e:
-                            print(f"[Zordeer]: Unexpected error while unmounting ISO:<br>{e}")
-                    else:
-                        # Unmount
-                        result_unmount = subprocess.run(
-                            ["udisksctl", "unmount", "-b", loop_device, "--force"],
-                            capture_output=True, text=True)
-                        if result_unmount.returncode != 0:
-                            print(f"[Zordeer]: Failed to unmount ISO on device {loop_device}:<br>{result_unmount.stderr.strip()}")
-
-                        # Delete loop device
-                        result_delete = subprocess.run(
-                            ["udisksctl", "loop-delete", "-b", loop_device],
-                            capture_output=True, text=True)
-                        if result_delete.returncode != 0:
-                            print(f"[Zordeer]: Failed to delete loop device {loop_device}:<br>{result_delete.stderr.strip()}")
+                                if delete_reply.type() == QDBusMessage.MessageType.ErrorMessage:
+                                    raise RuntimeError(delete_reply.errorMessage())
+                            except Exception as e:
+                                print(f"[Zordeer]: Failed to delete loop device {loop_device}:<br>{e}")
                         else:
-                            print(f"[Zordeer]: ISO unmounted and loop device released: {loop_device}")
+                            print(f"[Zordeer]: Failed to unmount ISO on device {loop_device}:<br>Loop device not found")
+
+                    except Exception as e:
+                        print(f"[Zordeer]: Unexpected error while unmounting ISO:<br>{e}")
 
             except Exception as e:
                 print(f"[Zordeer]: Unexpected error while unmounting ISO:<br>{e}")
@@ -4546,6 +4609,7 @@ class Zordeer(QMainWindow):
         if current_item:
             selected_invocation_file = current_item.data(Qt.ItemDataRole.UserRole)
 
+        self._last_selected_items.clear()
         self.invocation_list_widget.clear()
 
         if not zordeer_config_dir.exists():
@@ -4641,15 +4705,21 @@ class Zordeer(QMainWindow):
         dialog.exec()
 
     def edit_invocation(self):
-        invocation_name = self.get_selected_invocation()
-        if not invocation_name:
+        item = self.invocation_list_widget.currentItem()
+        if not item:
             QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
             return
 
-        safe_invocation_name = invocation_name.replace(" ", "_").lower()
-        invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
+        invocation_file_path = item.data(Qt.ItemDataRole.UserRole)
+        if not invocation_file_path or not Path(invocation_file_path).exists():
+            safe_invocation_name = item.text().replace(" ", "_").lower()
+            invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
-        with invocation_file_path.open('rb') as f:
+        if not Path(invocation_file_path).exists():
+            QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+            return
+
+        with Path(invocation_file_path).open('rb') as f:
             invocation_data = tomllib.load(f)
 
         dialog = AddInvocationDialog(self, invocation_data)
@@ -4718,11 +4788,25 @@ class Zordeer(QMainWindow):
                 return
 
             if not is_wine_builtin:
+                if not raw_exec:
+                    QMessageBox.critical(
+                        self,
+                        tr("APP_NAME"),
+                        tr("NO_EXEC_PATH"))
+                    return
+
                 if not exec_path_full.exists():
                     QMessageBox.critical(
                         self,
                         tr("APP_NAME"),
                         tr("EXEC_PATH_NOT_FOUND", path=str(exec_path_full)))
+                    return
+
+                if exec_path_full.suffix.lower() not in (".exe", ".msi", ".iso"):
+                    QMessageBox.critical(
+                        self,
+                        tr("APP_NAME"),
+                        tr("EXEC_PATH_INVALID", path=str(exec_path_full)))
                     return
 
                 try:
@@ -4733,19 +4817,6 @@ class Zordeer(QMainWindow):
                         self,
                         tr("APP_NAME"),
                         tr("PERMISSION_DENIED_PATH", path=str(exec_path_full)))
-                    return
-
-                if exec_path_full.suffix.lower() not in (".exe", ".msi", ".iso"):
-                    if str(exec_path_full) == ".":
-                        QMessageBox.critical(
-                            self,
-                            tr("APP_NAME"),
-                            tr("NO_EXEC_PATH"))
-                    else:
-                        QMessageBox.critical(
-                            self,
-                            tr("APP_NAME"),
-                            tr("EXEC_PATH_INVALID", path=str(exec_path_full)))
                     return
 
             runner_name = (invocation_data.get("runner") or load_settings()["other"].get("default_runner", "")).strip()
@@ -4824,92 +4895,103 @@ class Zordeer(QMainWindow):
             if iso_path.suffix.lower() == ".iso":
                 mount_point = None
                 loop_device = None
+                loop_object_path = None
 
                 # Check if the ISO is already mounted
-                for line in open("/proc/mounts"):
-                    dev, mnt = line.split()[:2]
-                    if dev.startswith("/dev/loop") and iso_path.as_posix() in subprocess.getoutput(f"losetup {dev}"):
-                        mount_point = Path(mnt)
-                        loop_device = dev
-                        print(f"[Zordeer]: ISO is already mounted at {mount_point}")
-                        break
-
-                # If not mounted, create loop device and mount it
-                if not mount_point:
-                    if os.environ.get("SNAP") or os.environ.get("container") == "flatpak":
-                        try:
-                            bus = QDBusConnection.systemBus()
-
-                            manager = QDBusInterface("org.freedesktop.UDisks2",
-                                                    "/org/freedesktop/UDisks2/Manager",
-                                                    "org.freedesktop.UDisks2.Manager", bus)
-
-                            fd = os.open(str(iso_path), os.O_RDONLY)
+                with open("/proc/mounts", encoding="utf-8", errors="replace") as mounts_file:
+                    for line in mounts_file:
+                        parts = line.split()
+                        if len(parts) < 2:
+                            continue
+                        dev, mnt = parts[0], parts[1].replace("\\040", " ")
+                        if dev.startswith("/dev/loop"):
+                            loop_name = Path(dev).name
+                            backing_file = Path(f"/sys/block/{loop_name}/loop/backing_file")
                             try:
-                                fd_arg = QDBusUnixFileDescriptor(fd)
-                                loop_reply = manager.call("LoopSetup", fd_arg, {})
+                                if backing_file.exists():
+                                    mounted_iso = backing_file.read_text(encoding="utf-8", errors="replace").strip()
+                                    if mounted_iso == iso_path.as_posix() or mounted_iso == str(iso_path.resolve()):
+                                        mount_point = Path(mnt)
+                                        loop_device = dev
+                                        print(f"[Zordeer]: ISO is already mounted at {mount_point}")
+                                        break
+                            except Exception:
+                                continue
 
-                                if loop_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(loop_reply.errorMessage())
+                # If not mounted, create loop device and mount it via UDisks2 D-Bus
+                if not mount_point:
+                    try:
+                        bus = QDBusConnection.systemBus()
 
-                                loop_object_path = loop_reply.arguments()[0]
+                        manager = QDBusInterface(
+                            "org.freedesktop.UDisks2",
+                            "/org/freedesktop/UDisks2/Manager",
+                            "org.freedesktop.UDisks2.Manager",
+                            bus,
+                        )
 
-                                block_props = QDBusInterface("org.freedesktop.UDisks2",
-                                                            str(loop_object_path),
-                                                            "org.freedesktop.DBus.Properties", bus)
-                                device_reply = block_props.call("Get", "org.freedesktop.UDisks2.Block", "Device")
+                        fd = os.open(str(iso_path), os.O_RDONLY)
+                        try:
+                            fd_arg = QDBusUnixFileDescriptor(fd)
+                            loop_reply = manager.call("LoopSetup", fd_arg, {})
 
-                                if device_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(device_reply.errorMessage())
+                            if loop_reply.type() == QDBusMessage.MessageType.ErrorMessage:
+                                raise RuntimeError(loop_reply.errorMessage())
 
-                                device_node = device_reply.arguments()[0]
-                                loop_device = str(device_node).rstrip('\x00')
+                            raw_obj_path = loop_reply.arguments()[0]
+                            if hasattr(raw_obj_path, "path"):
+                                loop_object_path = raw_obj_path.path()
+                            elif hasattr(raw_obj_path, "variant"):
+                                inner = raw_obj_path.variant()
+                                loop_object_path = inner.path() if hasattr(inner, "path") else str(inner)
+                            else:
+                                loop_object_path = str(raw_obj_path)
 
-                                filesystem = QDBusInterface("org.freedesktop.UDisks2",
-                                                            str(loop_object_path),
-                                                            "org.freedesktop.UDisks2.Filesystem", bus)
-                                mount_reply = filesystem.call("Mount", {})
+                            if not loop_object_path or not loop_object_path.startswith("/"):
+                                raise RuntimeError(f"Unexpected D-Bus object path: {repr(raw_obj_path)}")
 
-                                if mount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
-                                    raise RuntimeError(mount_reply.errorMessage())
+                            block_props = QDBusInterface(
+                                "org.freedesktop.UDisks2",
+                                loop_object_path,
+                                "org.freedesktop.DBus.Properties",
+                                bus,
+                            )
+                            device_reply = block_props.call("Get", "org.freedesktop.UDisks2.Block", "Device")
 
-                                mount_point = Path(str(mount_reply.arguments()[0]))
+                            if device_reply.type() == QDBusMessage.MessageType.ErrorMessage:
+                                raise RuntimeError(device_reply.errorMessage())
 
-                            finally:
-                                os.close(fd)
+                            device_node = device_reply.arguments()[0]
+                            if hasattr(device_node, "variant"):
+                                device_node = device_node.variant()
+                            if isinstance(device_node, (bytes, bytearray)):
+                                loop_device = device_node.decode("utf-8", errors="replace").rstrip("\x00")
+                            elif hasattr(device_node, "data"):
+                                loop_device = bytes(device_node.data()).decode("utf-8", errors="replace").rstrip("\x00")
+                            else:
+                                loop_device = str(device_node).rstrip("\x00")
 
-                        except Exception as e:
-                            QMessageBox.critical(self, tr("APP_NAME"), tr("LOOP_DEVICE_CREATION_FAILED", error=str(e)))
-                            return
-                    else:
-                        # Create loop device
-                        result = subprocess.run(
-                            ["udisksctl", "loop-setup", "-f", str(iso_path)],
-                            capture_output=True, text=True)
-                        if result.returncode != 0:
-                            QMessageBox.critical(self, tr("APP_NAME"), tr("LOOP_DEVICE_CREATION_FAILED", error=result.stderr))
-                            return
+                            filesystem = QDBusInterface(
+                                "org.freedesktop.UDisks2",
+                                loop_object_path,
+                                "org.freedesktop.UDisks2.Filesystem",
+                                bus,
+                            )
+                            mount_reply = filesystem.call("Mount", {})
 
-                        match = re.search(r'/dev/loop\d+', result.stdout)
-                        if not match:
-                            QMessageBox.critical(self, tr("APP_NAME"), tr("LOOP_DEVICE_NOT_FOUND"))
-                            return
-                        loop_device = match.group(0)
+                            if mount_reply.type() == QDBusMessage.MessageType.ErrorMessage:
+                                raise RuntimeError(mount_reply.errorMessage())
 
-                        # Mount loop device
-                        result_mount = subprocess.run(
-                            ["udisksctl", "mount", "-b", loop_device],
-                            capture_output=True, text=True)
-                        if result_mount.returncode != 0:
-                            QMessageBox.critical(self, tr("APP_NAME"), tr("ISO_MOUNT_FAILED", error=result_mount.stderr))
-                            return
+                            raw_mount = mount_reply.arguments()[0]
+                            mount_str = raw_mount.variant() if hasattr(raw_mount, "variant") else raw_mount
+                            mount_point = Path(str(mount_str))
 
-                        # Get mount point
-                        match = re.search(r'at (/.+)', result_mount.stdout)
-                        mount_point = Path(match.group(1)) if match else None
-                        if not mount_point or not mount_point.exists():
-                            QMessageBox.critical(self, tr("APP_NAME"), tr("ISO_MOUNT_POINT_NOT_FOUND"))
-                            return
+                        finally:
+                            os.close(fd)
+
+                    except Exception as e:
+                        QMessageBox.critical(self, tr("APP_NAME"), tr("LOOP_DEVICE_CREATION_FAILED", error=str(e)))
+                        return
 
                 # Look for the .exe inside the ISO without blocking the UI thread
                 exe_files = []
@@ -4934,6 +5016,7 @@ class Zordeer(QMainWindow):
                     dump_toml({
                         "iso_path": str(iso_path),
                         "loop_device": loop_device,
+                        "loop_object_path": loop_object_path or f"/org/freedesktop/UDisks2/block_devices/{Path(loop_device).name}",
                         "mount_point": str(mount_point)
                     }, f)
 
@@ -4950,7 +5033,10 @@ class Zordeer(QMainWindow):
             # Invocation arguments
             invocation_args_str = invocation_data.get('invocation_args', '').strip()
             if invocation_args_str:
-                command.extend(shlex.split(invocation_args_str))
+                try:
+                    command.extend(shlex.split(invocation_args_str))
+                except ValueError:
+                    command.extend(invocation_args_str.split())
 
             # Environment variables
             env = os.environ.copy()
@@ -4988,6 +5074,12 @@ class Zordeer(QMainWindow):
                     steamuser = users_path / "steamuser"
                     unixuser = getpwuid(os.getuid()).pw_name
                     wineuser = users_path / unixuser
+
+                    if wineuser.is_symlink() and not wineuser.exists():
+                        wineuser.unlink()
+                    if steamuser.is_symlink() and not steamuser.exists():
+                        steamuser.unlink()
+
                     if not wineuser.exists() and not steamuser.exists():
                         steamuser.mkdir(parents=True)
                         wineuser.symlink_to("steamuser")
@@ -5030,10 +5122,11 @@ class Zordeer(QMainWindow):
                 elif fps_hud_type == "FPS_DXVK_HUD":
                     env_prefix.append("DXVK_HUD=fps,gpuload,frametimes")
                 elif fps_hud_type == "FPS_MANGOHUD":
-                    env_prefix.append("MANGOHUD=1")
                     mangohud_path = shutil.which('mangohud')
                     if mangohud_path:
                         command.insert(0, mangohud_path)
+                    else:
+                        env_prefix.append("MANGOHUD=1")
 
             # OpenGL (WineD3D)
             if invocation_data.get('force_opengl', False):
@@ -5042,7 +5135,10 @@ class Zordeer(QMainWindow):
             # Extra environment variables
             env_vars_str = invocation_data.get('env_vars', '').strip()
             if env_vars_str:
-                env_items = shlex.split(env_vars_str)
+                try:
+                    env_items = shlex.split(env_vars_str)
+                except ValueError:
+                    env_items = env_vars_str.split()
                 for item in env_items:
                     if '=' in item:
                         env_prefix.append(item)
@@ -5097,6 +5193,11 @@ class Zordeer(QMainWindow):
             self.invocation_process.readyReadStandardOutput.connect(self._on_output)
             self.invocation_process.readyReadStandardError.connect(self._on_output)
 
+            if getattr(self, "invocation_log_file", None):
+                try:
+                    self.invocation_log_file.close()
+                except Exception:
+                    pass
             self.invocation_log_file = None
             if os.environ.get("ZORDEER_INVOCATION_LOG") == "1":
                 log_dir = zordeer_dir / "log" / safe_invocation_name
@@ -5106,6 +5207,17 @@ class Zordeer(QMainWindow):
                 self.invocation_log_file = open(log_path, "w", encoding="utf-8", errors="replace")
 
             self.invocation_process.start(command[0], command[1:])
+            if not self.invocation_process.waitForStarted(2000):
+                err = self.invocation_process.errorString()
+                if self.invocation_log_file:
+                    try:
+                        self.invocation_log_file.close()
+                    except Exception:
+                        pass
+                    self.invocation_log_file = None
+                self.invocation_process = None
+                QMessageBox.critical(self, tr("APP_NAME"), tr("INVOCATION_START_ERROR", error=err))
+                return
 
             if os.environ.get("container") == "flatpak":
                 try:
@@ -5136,6 +5248,7 @@ class Zordeer(QMainWindow):
                     self.inhibit_cookie = None
             else:
                 try:
+                    QDBusConnection.disconnectFromBus("zordeer_inhibit")
                     bus = QDBusConnection.connectToBus(
                         QDBusConnection.BusType.SessionBus, "zordeer_inhibit"
                     )
@@ -5219,8 +5332,10 @@ class Zordeer(QMainWindow):
                     target_size = self.invocation_list_widget.iconSize()
                     reader = QImageReader(str(art_file))
                     orig_size = reader.size()
-                    if orig_size.isValid():
+                    if orig_size.isValid() and target_size.isValid():
                         reader.setScaledSize(orig_size.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio))
+                    elif target_size.isValid():
+                        reader.setScaledSize(target_size)
                     img = reader.read()
                     if not img.isNull():
                         pixmap = QPixmap.fromImage(img)
@@ -5242,6 +5357,9 @@ class Zordeer(QMainWindow):
         dialog.exec()
 
     def run_sgdb_auto_transfer(self, image_type):
+        if getattr(self, "sgdb_worker", None) and self.sgdb_worker.isRunning():
+            return
+
         settings = load_settings()
         api_key = settings["other"].get("sgdb_apikey", "").strip()
         if not api_key:
@@ -5312,19 +5430,23 @@ class Zordeer(QMainWindow):
 
         self.sgdb_worker = SgdbAutoTransferWorker(api_key, invocations, image_type, heroes_tmp_dir, icons_tmp_dir)
         progress_dialog.canceled.connect(self.sgdb_worker.cancel)
+        progress_dialog.rejected.connect(self.sgdb_worker.cancel)
         self.sgdb_worker.progress.connect(progress_dialog.setValue)
 
         def cleanup():
             shutil.rmtree(cache_base, ignore_errors=True)
             progress_dialog.close()
-            self.sgdb_worker.deleteLater()
-            self.sgdb_worker = None
+            if self.sgdb_worker is not None:
+                self.sgdb_worker.deleteLater()
+                self.sgdb_worker = None
 
         def on_transfer_finished(downloads):
             for invocation_name, toml_file, hero_cache_path, icon_cache_path in downloads:
-                normalized = invocation_name.lower().replace(" ", "_").replace("/", "_").replace("\\", "_")
+                safe_name = toml_file.stem.replace("invocation-info-", "", 1)
                 copied_hero = False
                 copied_icon = False
+                dest_art = None
+                dest_icon = None
 
                 try:
                     with open(toml_file, "rb") as fh:
@@ -5334,7 +5456,16 @@ class Zordeer(QMainWindow):
 
                 if image_type in ("hero", "both") and hero_cache_path and hero_cache_path.exists():
                     try:
-                        dest_art = zordeer_art_dir / f"{normalized}{hero_cache_path.suffix}"
+                        old_art = invocation_toml.get("art_path", "")
+                        if old_art:
+                            old_art_path = Path(old_art)
+                            if old_art_path.exists() and old_art_path.is_file() and old_art_path.parent == zordeer_art_dir:
+                                try:
+                                    old_art_path.unlink()
+                                except Exception:
+                                    pass
+
+                        dest_art = zordeer_art_dir / f"{safe_name}{hero_cache_path.suffix}"
                         shutil.copy2(hero_cache_path, dest_art)
                         invocation_toml["art_path"] = str(dest_art)
                         copied_hero = True
@@ -5344,7 +5475,16 @@ class Zordeer(QMainWindow):
 
                 if image_type in ("icon", "both") and icon_cache_path and icon_cache_path.exists():
                     try:
-                        dest_icon = zordeer_gui_dir / f"{normalized}{icon_cache_path.suffix}"
+                        old_gui = invocation_toml.get("gui_path", "")
+                        if old_gui:
+                            old_gui_path = Path(old_gui)
+                            if old_gui_path.exists() and old_gui_path.is_file() and old_gui_path.parent == zordeer_gui_dir:
+                                try:
+                                    old_gui_path.unlink()
+                                except Exception:
+                                    pass
+
+                        dest_icon = zordeer_gui_dir / f"{safe_name}{icon_cache_path.suffix}"
                         shutil.copy2(icon_cache_path, dest_icon)
                         invocation_toml["gui_path"] = str(dest_icon)
                         copied_icon = True
@@ -5357,7 +5497,12 @@ class Zordeer(QMainWindow):
                         with open(toml_file, "w", encoding="utf-8") as fh:
                             dump_toml(invocation_toml, fh)
                     except Exception:
-                        pass
+                        for copied_file in (dest_art, dest_icon):
+                            if copied_file and copied_file.exists():
+                                try:
+                                    copied_file.unlink()
+                                except Exception:
+                                    pass
 
             cleanup()
             QMessageBox.information(self, tr("APP_NAME"), tr("AUTO_TRANSFER_FINISHED"))
@@ -5400,26 +5545,33 @@ class Zordeer(QMainWindow):
                 QProcess.startDetached("xdg-open", [str(path)])
             return
 
-        invocation_name = self.get_selected_invocation()
-        if not invocation_name:
+        item = self.invocation_list_widget.currentItem()
+        if not item:
             QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
             return
 
-        safe_invocation_name = invocation_name.replace(" ", "_").lower()
-        base_file = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
+        base_file = item.data(Qt.ItemDataRole.UserRole)
+        if not base_file or not Path(base_file).exists():
+            safe_invocation_name = item.text().replace(" ", "_").lower()
+            base_file = zordeer_config_dir / f"invocation-info-{safe_invocation_name}.toml"
 
-        with base_file.open("rb") as f:
+        if not Path(base_file).exists():
+            QMessageBox.information(self, tr("APP_NAME"), tr("NO_INVOCATIONS_FOUND"))
+            return
+
+        with Path(base_file).open("rb") as f:
             invocation_info = tomllib.load(f)
 
         path = None
         if chosen_path == "exec":
-            exec_path = invocation_info.get("exec_path")
-            if exec_path == "":
+            exec_path = invocation_info.get("exec_path", "").strip()
+            if not exec_path:
                 QMessageBox.critical(self, tr("APP_NAME"), tr("NO_EXEC_PATH"))
                 return
-            path = Path(exec_path).parent if exec_path else None
+            path = Path(exec_path).parent
         elif chosen_path == "prefix":
-            path = Path(invocation_info.get("prefix_path", ""))
+            prefix_path = invocation_info.get("prefix_path", "").strip()
+            path = Path(prefix_path) if prefix_path else None
 
         if path and path.exists():
             try:
@@ -5510,11 +5662,11 @@ class SgdbAutoTransferWorker(QThread):
         icon_cache_path = None
 
         try:
-            encoded_name = urllib.parse.quote(invocation_name)
+            encoded_name = urllib.parse.quote(invocation_name, safe="")
             search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{encoded_name}"
             data = self._get_json(search_url, timeout=15).get("data", [])
 
-            if not data:
+            if not data or self._is_cancelled:
                 return None
 
             game = data[0]
@@ -5524,9 +5676,10 @@ class SgdbAutoTransferWorker(QThread):
 
             if self.image_type in ("hero", "both") and not self._is_cancelled:
                 best_hero, img_data = self._download_best_art(game_id, "heroes")
-                if best_hero and img_data:
+                if not self._is_cancelled and best_hero and img_data and self.heroes_tmp_dir.exists():
                     img_url = best_hero.get("url") or best_hero.get("thumb") or ""
-                    ext = Path(img_url).suffix
+                    url_path = urllib.parse.urlparse(img_url).path
+                    ext = Path(url_path).suffix.lower()
                     if not ext or len(ext) > 6:
                         ext = ".png"
                     hero_cache_path = self.heroes_tmp_dir / f"{safe_steam_name}_hero_{best_hero['id']}{ext}"
@@ -5534,15 +5687,19 @@ class SgdbAutoTransferWorker(QThread):
 
             if self.image_type in ("icon", "both") and not self._is_cancelled:
                 best_icon, img_data = self._download_best_art(game_id, "icons")
-                if best_icon and img_data:
+                if not self._is_cancelled and best_icon and img_data and self.icons_tmp_dir.exists():
                     img_url = best_icon.get("thumb") or best_icon.get("url") or ""
-                    ext = Path(img_url).suffix
+                    url_path = urllib.parse.urlparse(img_url).path
+                    ext = Path(url_path).suffix.lower()
                     if not ext or len(ext) > 6:
                         ext = ".png"
                     icon_cache_path = self.icons_tmp_dir / f"{safe_steam_name}_icon_{best_icon['id']}{ext}"
                     icon_cache_path.write_bytes(img_data)
 
-            return (invocation_name, toml_file, hero_cache_path, icon_cache_path)
+            if hero_cache_path or icon_cache_path:
+                return (invocation_name, toml_file, hero_cache_path, icon_cache_path)
+
+            return None
 
         except Exception as e:
             print(f"[Zordeer]: General error in {invocation_name}: {e}")
@@ -5551,7 +5708,8 @@ class SgdbAutoTransferWorker(QThread):
     def run(self):
         downloads = []
 
-        with ThreadPoolExecutor(max_workers=5) as executor:
+        executor = ThreadPoolExecutor(max_workers=5)
+        try:
             futures = [
                 executor.submit(self._process_single_invocation, item)
                 for item in self.invocations
@@ -5562,6 +5720,7 @@ class SgdbAutoTransferWorker(QThread):
                 if self._is_cancelled:
                     for f in futures:
                         f.cancel()
+                    executor.shutdown(wait=False, cancel_futures=True)
                     self.canceled.emit()
                     return
 
@@ -5571,6 +5730,8 @@ class SgdbAutoTransferWorker(QThread):
 
                 completed += 1
                 self.progress.emit(completed)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
         if self._is_cancelled:
             self.canceled.emit()
@@ -5636,6 +5797,7 @@ if __name__ == "__main__":
                 socket.disconnectFromServer()
                 if response == "alive":
                     return True
+            socket.disconnectFromServer()
         QLocalServer.removeServer(APP_ID)
         return False
 
