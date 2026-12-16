@@ -41,7 +41,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "16.0" + __package_type__
+__version__ = "17.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.zordeer"
@@ -353,7 +353,7 @@ def save_settings(data: dict) -> None:
     with open(zordeer_settings_file, "w", encoding="utf-8") as f:
         dump_toml(data, f)
 
-forbidden_chars = set('/\\"$`%\n\r\0')
+forbidden_chars = set('/\\"$`%\n\r\0\u2044\u2215')
 forbidden_chars_display = " ".join(c for c in sorted(forbidden_chars) if c.isprintable())
 
 def is_valid_name(name: str) -> bool:
@@ -923,7 +923,7 @@ class RunnerTransferDialog(QDialog):
         self.worker.start()
 
 class AddInvocationDialog(QDialog):
-    def __init__(self, parent=None, invocation_data=None):
+    def __init__(self, parent=None, invocation_data=None, prefill_data=None):
         super().__init__(parent)
         self.invocation_data = invocation_data
 
@@ -939,8 +939,9 @@ class AddInvocationDialog(QDialog):
         self.name_label = QLabel(tr("INVOCATION_NAME"))
         self.name_input = QLineEdit()
 
-        # Only connect update_prefix_path if it is "Add Invocation"
-        if not self.invocation_data:
+        # Only connect update_prefix_path if creating and no fixed prefix was detected via drive_c
+        has_fixed_prefix = bool(prefill_data and prefill_data.get("prefix_path"))
+        if not self.invocation_data and not has_fixed_prefix:
             self.name_input.textChanged.connect(self.update_prefix_path)
 
         self.main_layout.addWidget(self.name_label, 0, 0)
@@ -1054,6 +1055,11 @@ class AddInvocationDialog(QDialog):
 
         if self.invocation_data:
             self.load_invocation_data()
+        elif prefill_data:
+            self.name_input.setText(prefill_data.get("name", ""))
+            self.exec_path_input.setText(prefill_data.get("exec_path", ""))
+            if prefill_data.get("prefix_path"):
+                self.prefix_path_input.setText(prefill_data["prefix_path"])
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -1255,7 +1261,7 @@ class AddInvocationDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     tr("APP_NAME"),
-                    tr("INVOCATION_ALREADY_EXISTS"))
+                    tr("INVOCATION_ALREADY_EXISTS", name=invocation_data["name"]))
                 return
 
             prefix_path = Path(invocation_data["prefix_path"])
@@ -1894,7 +1900,7 @@ class MultipleCreateInvocationsDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     tr("APP_NAME"),
-                    tr("INVOCATION_IN_MULTIPLE_CREATE_ALREADY_EXISTS", name=name))
+                    tr("INVOCATION_ALREADY_EXISTS", name=name))
                 return
 
             # Validate name and filename
@@ -4350,16 +4356,8 @@ class Zordeer(QMainWindow):
         if len(urls) == 1 and urls[0].isLocalFile():
             path_obj = Path(urls[0].toLocalFile())
             if path_obj.is_file() and path_obj.suffix.lower() in {".exe", ".msi", ".iso"}:
-                name = path_obj.stem.strip()
-                safe_name = name.replace(" ", "_").lower()
-                invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
-                if (
-                    is_valid_name(name)
-                    and is_valid_name(invocation_file_path.name)
-                    and not invocation_file_path.exists()
-                ):
-                    event.acceptProposedAction()
-                    return
+                event.acceptProposedAction()
+                return
         event.ignore()
 
     def dropEvent(self, event):
@@ -4377,58 +4375,65 @@ class Zordeer(QMainWindow):
         safe_name = name.replace(" ", "_").lower()
         invocation_file_path = zordeer_config_dir / f"invocation-info-{safe_name}.toml"
 
-        if (
-            not is_valid_name(name)
-            or not is_valid_name(invocation_file_path.name)
-            or invocation_file_path.exists()
-        ):
-            event.ignore()
-            return
-
-        # Detect prefix from drive_c, or fall back to default prefix path
-        prefix_path = path_obj.parent
-        while prefix_path != prefix_path.parent:
-            if prefix_path.name.lower() == "drive_c":
-                prefix_path = prefix_path.parent
+        # Detect prefix from drive_c if present
+        detected_prefix = None
+        search_path = path_obj.parent
+        while search_path != search_path.parent:
+            if search_path.name.lower() == "drive_c":
+                detected_prefix = search_path.parent
                 break
-            prefix_path = prefix_path.parent
-        else:
-            prefix_path = zordeer_invocation_dir / safe_name
+            search_path = search_path.parent
 
-        try:
-            prefix_path.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
+        # Auto-create silently if valid and doesn't exist yet
+        if (
+            is_valid_name(name)
+            and is_valid_name(invocation_file_path.name)
+            and not invocation_file_path.exists()
+        ):
+            prefix_path = detected_prefix if detected_prefix else (zordeer_invocation_dir / safe_name)
 
-        invocation_data = {
+            try:
+                prefix_path.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
+
+            invocation_data = {
+                "name": name,
+                "runner": "",
+                "exec_path": str(path_obj),
+                "prefix_path": str(prefix_path),
+                "art_path": "",
+                "gui_path": "",
+                "language": "",
+                "force_opengl": False,
+                "show_fps": False,
+                "fps_hud_type": "",
+                "env_vars": "",
+                "invocation_args": "",
+            }
+
+            try:
+                with open(invocation_file_path, "w", encoding="utf-8") as tf:
+                    dump_toml(invocation_data, tf)
+                self.load_invocations()
+                items = self.invocation_list_widget.findItems(name, Qt.MatchFlag.MatchFixedString)
+                if items:
+                    self.invocation_list_widget.setCurrentItem(items[0])
+                event.acceptProposedAction()
+                return
+            except Exception:
+                pass
+
+        # Otherwise, open AddInvocationDialog prefilled
+        prefill = {
             "name": name,
-            "runner": "",
             "exec_path": str(path_obj),
-            "prefix_path": str(prefix_path),
-            "art_path": "",
-            "gui_path": "",
-            "language": "",
-            "force_opengl": False,
-            "show_fps": False,
-            "fps_hud_type": "",
-            "env_vars": "",
-            "invocation_args": "",
+            "prefix_path": str(detected_prefix) if detected_prefix else "",
         }
 
-        try:
-            with open(invocation_file_path, "w", encoding="utf-8") as tf:
-                dump_toml(invocation_data, tf)
-        except Exception:
-            event.ignore()
-            return
-
-        self.load_invocations()
-
-        items = self.invocation_list_widget.findItems(name, Qt.MatchFlag.MatchFixedString)
-        if items:
-            self.invocation_list_widget.setCurrentItem(items[0])
-
         event.acceptProposedAction()
+        dialog = AddInvocationDialog(self, prefill_data=prefill)
+        dialog.exec()
 
     def filter_invocations(self, text):
         text = text.lower()

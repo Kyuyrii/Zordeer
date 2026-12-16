@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="17.0" date="2026-12-15">
+      <description>
+        <ul>
+          <li>Drag and drop into the main window will open the "Create invocation" if an invocation with the same name as the file already exists.</li>
+        </ul>
+      </description>
+    </release>
     <release version="16.0" date="2026-12-14">
       <description>
         <ul>

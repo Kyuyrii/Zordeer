@@ -63,15 +63,13 @@ The automatic execution function allows you to run installers without needing to
 Drag and drop is used in 3 places.
 
 In the main window, only 1 file can be dropped. An invocation will be created automatically, defining the name based on the file; if the folder `drive_c` is in the file path, the prefix will be defined based on it.
-If a dropped file has the same name as an existing invocation, it will be ignored.
+If a dropped file has the same name as an existing invocation, `Create invocation` will open.
 
 In Run in prefix and Create multiple invocations, it is possible to drop several files or folders. Files being added to the list does not automatically mean that Zordeer has access to them; in Snapd and Flatpak it may lack the necessary permissions.
 
 ## About arguments and environmental variables
 
 You can see the available options when running Zordeer by adding `--help` after the command.
-
-This is the output in version 15.0.
 
 ```
 Arguments:
