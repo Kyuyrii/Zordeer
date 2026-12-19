@@ -10,10 +10,10 @@
 
 <h1 align="center">
 <a href="https://snapcraft.io/zordeer">
-    <img width='180' alt="Get it from the Snap Store" src=https://snapcraft.io/en/dark/install.svg />
+    <img width='180' alt="Get it from the Snap Store" src="https://snapcraft.io/en/dark/install.svg" />
   </a>
-<a href='https://flathub.org/apps/io.github.kyuyrii.zordeer'>
-    <img width='168' alt='Get it on Flathub' src='https://flathub.org/api/badge?locale=en'/>
+<a href="https://flathub.org/apps/io.github.kyuyrii.zordeer">
+    <img width='168' alt='Get it on Flathub' src="https://flathub.org/api/badge?locale=en"/>
   </a>
 </h1>
 
@@ -80,7 +80,7 @@ Arguments:
   --stop-and-start-random-invocation    Stop the current invocation and start a random invocation
   --stop-invocation                     Stop the current invocation.
   --toggle-window                       Show or hide the main window
-  --close-zordeer                       Stop the current invocation and close the Zordeer.
+  --close-zordeer                       Stop the current invocation and close Zordeer.
   --help                                Show this help message
 
 Environment variables:
@@ -121,6 +121,14 @@ To install, use the `make` command.
 To install with `zordeer-caller`, use `make INSTALL_ZORDEER_CALLER=1`.
 
 To uninstall, use `make uninstall`.
+
+## About Wine
+Games run via Wine may require GStreamer packages that are not installed by default.
+
+If you are not using a Snap or Flatpak version, it is a good precaution to install the packages equivalent to those found in Ubuntu 26.04:
+```
+gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-extra gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-vaapi gstreamer1.0-gl libgstreamer1.0-0 libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-extra1.0-0 libsdl2-classic libsdl2-2.0-0 libsdl3-0
+```
 
 ## About other things
 
