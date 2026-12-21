@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="19.0" date="2026-12-21">
+      <description>
+        <ul>
+          <li>Attempt at refactoring.</li>
+        </ul>
+      </description>
+    </release>
     <release version="18.0" date="2026-12-17">
       <description>
         <ul>
