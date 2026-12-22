@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.0" + __package_type__
+__version__ = "19.1" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -4892,6 +4892,7 @@ class Zordeer(QMainWindow):
                 # Changes the folder used by UMU
                 env['UMU_FOLDERS_PATH'] = env.get('UMU_FOLDERS_PATH') or str(zordeer_umu_folders_path)
                 env['PROTONPATH'] = str(zordeer_runner_dir / runner_name)
+                env['PROTON_USE_XALIA'] = "0"
                 if umu_runtime_update is False:
                     env['UMU_RUNTIME_UPDATE'] = "0"
             else:
@@ -4899,6 +4900,7 @@ class Zordeer(QMainWindow):
                 if runner_type == "proton":
                     env['STEAM_COMPAT_DATA_PATH'] = str(prefix_path)
                     env['STEAM_COMPAT_CLIENT_INSTALL_PATH'] = ""
+                    env['PROTON_USE_XALIA'] = "0"
 
             # Symlink "pfx" > prefix_path (only for non-UMU Proton)
             if not use_umu and runner_type == "proton":
