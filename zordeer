@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.1" + __package_type__
+__version__ = "19.2" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -2332,7 +2332,7 @@ class MultipleEditInvocationDialog(IgnoreEnterDialog):
             return
 
         self.invocation_info_viewer = InvocationInfoViewerDialog(self, multiple_edit_dialog=self)
-        self.invocation_info_viewer.finished.connect(partial(setattr, self, "invocation_info_viewer", None))
+        self.invocation_info_viewer.finished.connect(lambda _res=0: setattr(self, "invocation_info_viewer", None))
         self.invocation_info_viewer.show()
 
     def add_default_clear(self, line_edit):
@@ -2635,7 +2635,7 @@ class InvocationInfoViewerDialog(IgnoreEnterDialog):
         self.setWindowTitle(tr("INVOCATION_INFO_VIEWER_TITLE"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         if parent is not None:
-            self.destroyed.connect(partial(setattr, parent, "invocation_info_viewer", None))
+            self.destroyed.connect(lambda _obj=None: setattr(parent, "invocation_info_viewer", None))
         self.resize(580, 480)
 
         self.invocations = self.load_invocations()
@@ -3455,7 +3455,12 @@ class ShortcutManager(IgnoreEnterDialog):
         # Store scroll layout for later filtering
         self.scroll_layouts[view_name] = scroll_layout
 
-    def build_tab_checkboxes(self, view_name: str):
+    def build_tab_checkboxes(self, view_name: str, preserve_checked: bool = False):
+        previously_checked = (
+            {name for name, cb in self.checkbox_widgets[view_name].items() if cb.isChecked()}
+            if preserve_checked else set()
+        )
+
         # Clear existing widgets
         layout = self.scroll_layouts[view_name]
         while layout.count():
@@ -3499,7 +3504,7 @@ class ShortcutManager(IgnoreEnterDialog):
         # Create checkboxes
         for invocation in sorted(self.invocations.keys()):
             cb = QCheckBox(invocation)
-            cb.setChecked(invocation in existing_desktops)
+            cb.setChecked(invocation in previously_checked or invocation in existing_desktops)
             layout.addWidget(cb)
             self.checkbox_widgets[view_name][invocation] = cb
 
@@ -3635,9 +3640,9 @@ class ShortcutManager(IgnoreEnterDialog):
 
         # Rebuild only the corresponding tab
         if line_edit == self.desktop_dir_input:
-            self.build_tab_checkboxes("desktop")
+            self.build_tab_checkboxes("desktop", preserve_checked=True)
         elif line_edit == self.applications_dir_input:
-            self.build_tab_checkboxes("menu")
+            self.build_tab_checkboxes("menu", preserve_checked=True)
 
         self.on_search_changed(self.search_bar.text())
 

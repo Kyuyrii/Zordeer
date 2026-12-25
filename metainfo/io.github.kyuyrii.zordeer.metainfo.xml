@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="19.2" date="2026-12-25">
+      <description>
+        <ul>
+          <li>Attempting to make the Shortcut manager respect existing shortcuts in the newly selected folder.</li>
+        </ul>
+      </description>
+    </release>
     <release version="19.1" date="2026-12-22">
       <description>
         <ul>
