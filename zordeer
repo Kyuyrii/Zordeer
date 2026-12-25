@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.2" + __package_type__
+__version__ = "19.3" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -141,8 +141,8 @@ def dump_toml(data: dict, file_obj) -> None:
 # PySide6 Imports
 try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout,
-    QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QProgressBar, QButtonGroup,
-    QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
+    QLabel, QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QProgressBar, QButtonGroup, QDialogButtonBox, QProxyStyle, QStyle,
+    QSplitter, QScrollArea, QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QSystemTrayIcon, QMenu, QListView, QSpinBox, QTextEdit, QTabWidget)
     from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop, QProcess, QProcessEnvironment, QLocale
     from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor, QImageReader
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -335,6 +335,13 @@ def save_settings(data: dict) -> None:
     zordeer_settings_file.parent.mkdir(parents=True, exist_ok=True)
     with open(zordeer_settings_file, "w", encoding="utf-8") as f:
         dump_toml(data, f)
+
+def format_size(num_bytes: int | float) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if num_bytes < 1024:
+            return f"{num_bytes:.2f} {unit}"
+        num_bytes /= 1024
+    return f"{num_bytes:.2f} PiB"
 
 forbidden_chars = set('/\\"$`%\n\r\0\u2044\u2215')
 forbidden_chars_display = " ".join(c for c in sorted(forbidden_chars) if c.isprintable())
@@ -755,22 +762,14 @@ class ToolTransferDialog(IgnoreEnterDialog):
 
         main_layout.addLayout(buttons_layout)
 
-        # Scroll area for versions
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-
-        self.container = QWidget()
-        self.layout = QVBoxLayout(self.container)
-        self.layout.setContentsMargins(6, 6, 6, 6)
-        self.layout.setSpacing(4)
-        self.scroll.setWidget(self.container)
-
-        main_layout.addWidget(self.scroll)
-
-        # Button group for radio buttons
-        self.button_group = QButtonGroup(self)
-        self.button_group.setExclusive(True)
-        self.button_group.buttonToggled.connect(self.update_transfer_button_state)
+        # Tree widget for versions
+        self.versions_tree = QTreeWidget()
+        self.versions_tree.setHeaderHidden(True)
+        self.versions_tree.setColumnCount(1)
+        self.versions_tree.setRootIsDecorated(True)
+        self.versions_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.versions_tree.itemSelectionChanged.connect(self.update_transfer_button_state)
+        main_layout.addWidget(self.versions_tree)
 
         # Transfer button always visible
         self.transfer_button = QPushButton(tr("TRANSFER"))
@@ -852,18 +851,8 @@ class ToolTransferDialog(IgnoreEnterDialog):
                     raise ValueError(releases.get("message", "Invalid API response") if isinstance(releases, dict) else "Invalid API response")
                 self._releases_cache[tool_type] = releases
 
-            # Clear existing items
-            for btn in self.button_group.buttons():
-                self.button_group.removeButton(btn)
-                btn.deleteLater()
-
-            while self.layout.count():
-                it = self.layout.takeAt(0)
-                w = it.widget()
-                if w:
-                    w.deleteLater()
-
-            first_rb = None
+            self.versions_tree.clear()
+            first_item = None
 
             for release in releases[:30]:
                 if release.get("prerelease") or release.get("draft"):
@@ -880,23 +869,25 @@ class ToolTransferDialog(IgnoreEnterDialog):
                             display_name = asset['name']
 
                     if display_name:
-                        rb = QRadioButton(display_name)
-                        rb.setProperty("tool_data", {
+                        top_item = QTreeWidgetItem(self.versions_tree)
+                        top_item.setText(0, display_name)
+                        top_item.setData(0, Qt.ItemDataRole.UserRole, {
                             'tag_name': release['tag_name'],
                             'url': asset['browser_download_url'],
                             'display_name': display_name
                         })
 
-                        self.button_group.addButton(rb)
-                        self.layout.addWidget(rb)
+                        size_bytes = int(asset.get("size") or 0)
+                        size_str = format_size(size_bytes) if size_bytes > 0 else "N/A"
+                        child = QTreeWidgetItem(top_item)
+                        child.setFlags(child.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+                        child.setText(0, tr("TOOL_TRANSFER_SIZE", transfer=size_str))
 
-                        if first_rb is None:
-                            first_rb = rb
+                        if first_item is None:
+                            first_item = top_item
 
-            self.layout.addStretch()
-
-            if first_rb:
-                first_rb.setChecked(True)
+            if first_item:
+                self.versions_tree.setCurrentItem(first_item)
 
             self.update_transfer_button_state()
 
@@ -904,12 +895,15 @@ class ToolTransferDialog(IgnoreEnterDialog):
             QMessageBox.critical(self, APP_NAME, tr("TRANSFER_ERROR", error=str(e)))
 
     def update_transfer_button_state(self):
-        self.transfer_button.setEnabled(self.button_group.checkedButton() is not None)
+        selected = self.versions_tree.selectedItems()
+        self.transfer_button.setEnabled(bool(selected))
 
     def start_transfer(self):
-        checked = self.button_group.checkedButton()
+        selected = self.versions_tree.selectedItems()
+        if not selected:
+            return
 
-        item_data = checked.property("tool_data")
+        item_data = selected[0].data(0, Qt.ItemDataRole.UserRole)
         tag_name = item_data['tag_name']
         url = item_data['url']
 
@@ -1596,23 +1590,23 @@ class MultipleCreateInvocationsDialog(IgnoreEnterDialog):
         self.file_list.setExpandsOnDoubleClick(True)
         self.main_layout.addWidget(self.file_list)
 
-        # Add/Remove File Buttons
+        # Add File/Folder Buttons
         btn_layout = QHBoxLayout()
         self.add_files_button = QPushButton(tr("ADD_FILES"))
         self.add_files_button.clicked.connect(self.add_files)
         self.add_folder_button = QPushButton(tr("ADD_FOLDER"))
         self.add_folder_button.clicked.connect(self.add_folder)
-        self.remove_item_button = QPushButton(tr("REMOVE_SELECTED"))
-        self.remove_item_button.clicked.connect(self.remove_selected_item)
         btn_layout.addWidget(self.add_files_button)
         btn_layout.addWidget(self.add_folder_button)
-        btn_layout.addWidget(self.remove_item_button)
         self.main_layout.addLayout(btn_layout)
 
-        # Save button
+        # Remove / Save buttons
         save_layout = QHBoxLayout()
+        self.remove_item_button = QPushButton(tr("REMOVE_SELECTED"))
+        self.remove_item_button.clicked.connect(self.remove_selected_item)
         self.save_button = QPushButton(tr("SAVE_BUTTON"))
         self.save_button.clicked.connect(self.save_multiple)
+        save_layout.addWidget(self.remove_item_button)
         save_layout.addStretch()
         save_layout.addWidget(self.save_button)
         self.main_layout.addLayout(save_layout)
@@ -1915,14 +1909,14 @@ class MultipleRemoveInvocationDialog(IgnoreEnterDialog):
         self.delete_prefix_checkbox.setChecked(False)
         self.main_layout.addWidget(self.delete_prefix_checkbox)
 
-        # Select All / Deselect All buttons
+        # Deselect All / Select All buttons
         btn_layout = QHBoxLayout()
-        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
         self.deselect_all_btn = QPushButton(tr("DESELECT_ALL"))
-        self.select_all_btn.clicked.connect(self.select_all_invocations)
+        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
         self.deselect_all_btn.clicked.connect(self.deselect_all_invocations)
-        btn_layout.addWidget(self.select_all_btn)
+        self.select_all_btn.clicked.connect(self.select_all_invocations)
         btn_layout.addWidget(self.deselect_all_btn)
+        btn_layout.addWidget(self.select_all_btn)
         self.main_layout.addLayout(btn_layout)
 
         # Remove button
@@ -2145,14 +2139,14 @@ class MultipleEditInvocationDialog(IgnoreEnterDialog):
         self.scroll_area.setWidget(self.scroll_content)
         left_layout.addWidget(self.scroll_area)
 
-        # Select all / Deselect all
+        # Deselect all / Select all
         btn_layout = QHBoxLayout()
-        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
         self.deselect_all_btn = QPushButton(tr("DESELECT_ALL"))
-        self.select_all_btn.clicked.connect(self.select_all_invocations)
+        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
         self.deselect_all_btn.clicked.connect(self.deselect_all_invocations)
-        btn_layout.addWidget(self.select_all_btn)
+        self.select_all_btn.clicked.connect(self.select_all_invocations)
         btn_layout.addWidget(self.deselect_all_btn)
+        btn_layout.addWidget(self.select_all_btn)
         left_layout.addLayout(btn_layout)
 
         # Information viewer
@@ -2971,8 +2965,8 @@ class RunInPrefix(IgnoreEnterDialog):
         ])
         self.add_cmd_btn = QPushButton(tr("ADD_TOOL"))
         self.add_cmd_btn.clicked.connect(self.add_wine_tool)
-        cmd_layout.addWidget(self.add_cmd_btn)
         cmd_layout.addWidget(self.cmd_combo)
+        cmd_layout.addWidget(self.add_cmd_btn)
         layout.addLayout(cmd_layout)
 
         # Grid layout for buttons (2x2)
@@ -2983,10 +2977,10 @@ class RunInPrefix(IgnoreEnterDialog):
         self.select_folder_btn = QPushButton(tr("ADD_FOLDER"))
         self.clear_btn = QPushButton(tr("CLEAR_LIST"))
 
-        grid_buttons.addWidget(self.select_files_btn, 0, 0)
-        grid_buttons.addWidget(self.remove_btn, 0, 1)
-        grid_buttons.addWidget(self.select_folder_btn, 1, 0)
-        grid_buttons.addWidget(self.clear_btn, 1, 1)
+        grid_buttons.addWidget(self.remove_btn, 0, 0)
+        grid_buttons.addWidget(self.select_files_btn, 0, 1)
+        grid_buttons.addWidget(self.clear_btn, 1, 0)
+        grid_buttons.addWidget(self.select_folder_btn, 1, 1)
 
         layout.addLayout(grid_buttons)
 
@@ -3012,7 +3006,7 @@ class RunInPrefix(IgnoreEnterDialog):
         radios_layout.addWidget(self.radio_automatic)
         layout.addLayout(radios_layout)
 
-        # Bottom buttons (Run / Stop)
+        # Bottom buttons (Stop / Run)
         btn_bottom = QHBoxLayout()
         self.run_btn = QPushButton(tr("CONFIRM_AND_RUN"))
         self.force_stop_btn = QPushButton(tr("STOP_CURRENT"))
@@ -3022,8 +3016,8 @@ class RunInPrefix(IgnoreEnterDialog):
         else:
             self.force_stop_btn.setEnabled(False)
 
-        btn_bottom.addWidget(self.run_btn)
         btn_bottom.addWidget(self.force_stop_btn)
+        btn_bottom.addWidget(self.run_btn)
         layout.addLayout(btn_bottom)
 
         # Progress bar
@@ -3371,14 +3365,14 @@ class ShortcutManager(IgnoreEnterDialog):
 
         main_layout.addWidget(self.tab_widget)
 
-        # Select / Deselect All buttons
+        # Deselect / Select All buttons
         select_layout = QHBoxLayout()
-        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
-        self.select_all_btn.clicked.connect(self.select_all_checkboxes)
         self.deselect_all_btn = QPushButton(tr("DESELECT_ALL"))
         self.deselect_all_btn.clicked.connect(self.deselect_all_checkboxes)
-        select_layout.addWidget(self.select_all_btn)
+        self.select_all_btn = QPushButton(tr("SELECT_ALL"))
+        self.select_all_btn.clicked.connect(self.select_all_checkboxes)
         select_layout.addWidget(self.deselect_all_btn)
+        select_layout.addWidget(self.select_all_btn)
         main_layout.addLayout(select_layout)
 
         # Folder selection
@@ -5269,13 +5263,26 @@ class Zordeer(QMainWindow):
         if confirm != QMessageBox.StandardButton.Yes:
             return
 
-        progress_dialog = QProgressDialog(tr("AUTO_TRANSFER_IN_PROGRESS"), tr("CANCEL_BUTTON"), 0, len(invocations), self)
+        progress_dialog = IgnoreEnterDialog(self)
         progress_dialog.setWindowTitle(APP_NAME)
         progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        progress_dialog.setAutoClose(False)
-        progress_dialog.setAutoReset(False)
         progress_dialog.setMinimumWidth(400)
-        progress_dialog.setValue(0)
+
+        dlg_layout = QVBoxLayout(progress_dialog)
+        dlg_layout.addWidget(QLabel(tr("AUTO_TRANSFER_IN_PROGRESS")))
+
+        progress_bar = QProgressBar()
+        progress_bar.setRange(0, len(invocations))
+        progress_bar.setValue(0)
+        dlg_layout.addWidget(progress_bar)
+
+        cancel_btn = QPushButton(tr("CANCEL_BUTTON"))
+        cancel_btn.clicked.connect(progress_dialog.reject)
+        btn_row = QHBoxLayout()
+        btn_row.addWidget(cancel_btn)
+        btn_row.addStretch()
+        dlg_layout.addLayout(btn_row)
+
         progress_dialog.show()
 
         cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Zordeer"
@@ -5285,9 +5292,8 @@ class Zordeer(QMainWindow):
         icons_tmp_dir.mkdir(parents=True, exist_ok=True)
 
         self.sgdb_worker = SgdbAutoTransferWorker(api_key, invocations, image_type, heroes_tmp_dir, icons_tmp_dir)
-        progress_dialog.canceled.connect(self.sgdb_worker.cancel)
         progress_dialog.rejected.connect(self.sgdb_worker.cancel)
-        self.sgdb_worker.progress.connect(progress_dialog.setValue)
+        self.sgdb_worker.progress.connect(progress_bar.setValue)
 
         def cleanup():
             shutil.rmtree(cache_base, ignore_errors=True)
@@ -5604,11 +5610,19 @@ class SgdbAutoTransferWorker(QThread):
         else:
             self.finished_transfer.emit(downloads)
 
+class ButtonLayoutStyle(QProxyStyle):
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_DialogButtonLayout:
+            return QDialogButtonBox.ButtonLayout.MacLayout.value
+        if hint == QStyle.StyleHint.SH_ComboBox_Popup:
+            return False
+        return super().styleHint(hint, option, widget, returnData)
 
 if __name__ == "__main__":
     # Loads settings
     settings = load_settings()
     app = QApplication(sys.argv)
+    app.setStyle(ButtonLayoutStyle(app.style()))
 
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName(APP_ID)
