@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.3" + __package_type__
+__version__ = "19.4" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -267,8 +267,8 @@ def create_default_settings() -> dict:
     return {
         "design": {
             "layout_mode": "classic",
-            "art_width_classic": 300,
-            "art_width_grid": 300,
+            "art_width_classic": 374,
+            "art_width_grid": 374,
             "search_bar_visible": False,
         },
         "window": {
@@ -5165,11 +5165,6 @@ class Zordeer(QMainWindow):
 
         item = QListWidgetItem()
         item.setText(invocation_name)
-
-        # Bold
-        font = item.font()
-        font.setBold(True)
-        item.setFont(font)
 
         if layout_mode != "list":
             icon = None

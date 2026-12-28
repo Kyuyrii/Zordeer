@@ -26,10 +26,17 @@
   </categories>
   <description>
     <p>
-      A Windows game invoker that uses Wine and UMU. Designed to work both inside and outside the Snapd and Flatpak sandboxes.
+      A Windows game invoker that uses Wine and UMU.
     </p>
   </description>
   <releases>
+    <release version="19.4" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Removed the use of bold fonts in the list of invocations.</li>
+        </ul>
+      </description>
+    </release>
     <release version="19.3" date="2026-12-27">
       <description>
         <ul>
@@ -137,7 +144,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Zordeer/1471911571e52242f6ace0dec528f92da235b9ae/metainfo/zordeer_lubuntu.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Zordeer/7bc7e89289043c8c90b083c195ae6349cebff2df/metainfo/zordeer_lubuntu.png</image>
       <caption>Zordeer on Lubuntu</caption>
     </screenshot>
   </screenshots>
