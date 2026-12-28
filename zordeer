@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.4" + __package_type__
+__version__ = "19.5" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -3264,10 +3264,21 @@ class RunInPrefix(IgnoreEnterDialog):
         # Run the temporary "invocation" (start_invocation resolves the path by safe name)
         self.parent().start_invocation(temp_safe_name)
 
+        if self.parent().windowTitle() == APP_NAME:
+            try:
+                Path(self.temp_toml_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+            self.set_execution_locked(False)
+            return
+
         # Schedule periodic check for completion
         QTimer.singleShot(2000, self.wait_until_finished)
 
     def wait_until_finished(self):
+        if not self.isVisible():
+            return
+
         # Automatic installation
         if self.radio_automatic.isChecked():
             if (self.parent().invocation_process
@@ -3286,11 +3297,7 @@ class RunInPrefix(IgnoreEnterDialog):
             print(f"[Zordeer]: Waiting for the user to stop the current execution")
             self._has_printed_waiting_message = True
 
-        started_prefix = tr("INVOCATION_STARTED", invocation_name="").split("{invocation_name}")[0].strip()
-        umu_transfer = tr("UMU_TRANSFERRING_RUNTIME")
-
-        current_title = self.parent().windowTitle()
-        still_running = current_title.startswith(started_prefix) or current_title == umu_transfer
+        still_running = self.parent().windowTitle() != APP_NAME
 
         if still_running:
             QTimer.singleShot(2000, self.wait_until_finished)

@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="19.5" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Minor fixes for the Run in prefix.</li>
+        </ul>
+      </description>
+    </release>
     <release version="19.4" date="2026-12-28">
       <description>
         <ul>
