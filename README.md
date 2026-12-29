@@ -131,6 +131,7 @@ gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gst
 ```
 
 ## About other things
+The app icon came from <a href="https://www.svgrepo.com" target="_blank">SVG Repo</a>
 
 The arts and icons are sourced from SteamGridDB. An API key must be added to the Zordeer settings.
 

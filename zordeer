@@ -39,7 +39,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "19.5" + __package_type__
+__version__ = "19.6" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Zordeer"
@@ -5328,7 +5328,6 @@ class Zordeer(QMainWindow):
                         shutil.copy2(hero_cache_path, dest_art)
                         invocation_toml["art_path"] = str(dest_art)
                         copied_hero = True
-                        hero_cache_path.unlink()
                     except Exception:
                         copied_hero = False
 
@@ -5339,7 +5338,6 @@ class Zordeer(QMainWindow):
                         shutil.copy2(icon_cache_path, dest_icon)
                         invocation_toml["gui_path"] = str(dest_icon)
                         copied_icon = True
-                        icon_cache_path.unlink()
                     except Exception:
                         copied_icon = False
 

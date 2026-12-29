@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="19.6" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Fixed an issue with image transfer when there were invocations with similar names.</li>
+        </ul>
+      </description>
+    </release>
     <release version="19.5" date="2026-12-28">
       <description>
         <ul>
