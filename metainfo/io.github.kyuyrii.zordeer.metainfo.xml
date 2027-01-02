@@ -30,6 +30,14 @@
     </p>
   </description>
   <releases>
+    <release version="20.0" date="2027-01-02">
+      <description>
+        <ul>
+          <li>Part of the code now uses QStandardPaths.</li>
+          <li>The search bar state is no longer saved.</li>
+        </ul>
+      </description>
+    </release>
     <release version="19.6" date="2026-12-29">
       <description>
         <ul>
